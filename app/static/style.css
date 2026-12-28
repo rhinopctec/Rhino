@@ -35,6 +35,9 @@ main { max-width: 1240px; margin: 0 auto; padding: 24px; }
 .between { justify-content: space-between; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin-top: 16px; }
 .panel > h2 { margin-bottom: 10px; }
+.ask { margin: 0 0 32px; } .ask .intro { flex-wrap: nowrap; margin-bottom: 14px; } .ask .intro img { width: 72px; height: 72px; border-radius: 50%; flex: none; } .ask p { margin: 2px 0 8px; } .ask details { margin-top: 14px; }
+.starters { margin: 14px 0; } .starters button { white-space: normal; text-align: left; } .steps li { margin-bottom: 10px; } .steps, .panel ol { margin: 0; padding-left: 22px; }
+.cause { margin-top: 14px; } .cause p { margin: 4px 0; } summary { cursor: pointer; }
 .stop { border-color: var(--crit); } .stop h2 { color: var(--crit); } .panel ul { margin: 0 0 8px; padding-left: 20px; }
 
 .login { max-width: 360px; margin: 9vh auto 0; text-align: center; padding: 0 20px; }

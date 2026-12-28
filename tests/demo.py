@@ -10,7 +10,7 @@ import fake_ollama
 
 fake = fake_ollama.serve()
 threading.Thread(target=fake.serve_forever, daemon=True).start()
-os.environ.update(RHINO_DATA=tempfile.mkdtemp(prefix="rhino-demo-"), RHINO_SECRET="demo-only-" * 5, RHINO_PASSWORD="demo-password-only", RHINO_MODEL="test",
+os.environ.update(RHINO_DATA=tempfile.mkdtemp(prefix="rhino-demo-"), RHINO_SECRET="demo-only-" * 5, RHINO_PASSWORD="demo-password-only", RHINO_ASK_PASSWORD="demo-ask-only", RHINO_MODEL="test",
                   OLLAMA_URL=f"http://127.0.0.1:{fake.server_port}", RHINO_INSECURE_COOKIE="1", RHINO_BIND="127.0.0.1", RHINO_PORT=os.environ.get("PORT", "8099"))
 from app import db, ingest, server
 

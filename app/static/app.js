@@ -64,7 +64,7 @@ const f_close = () => h('button', { type: 'button', onclick: e => e.target.close
 
 // ---- sign in ----
 function showLogin() {
-  clearInterval(timer); view = null;
+  clearInterval(timer); view = null; base = null;
   document.querySelectorAll('dialog').forEach(d => d.close());
   const f = h('form', { onsubmit: attempt(async e => {
     e.preventDefault();
@@ -80,10 +80,11 @@ function showLogin() {
 }
 
 function page(...kids) {
+  const analyst = !base || base.role === 'analyst';
   const status = h('span.status.small.soft', null, h('span.dot'), 'Checking the model');
-  app.replaceChildren(h('header', null, h('img', { src: '/rhino.jpg', alt: '' }), h('button.name', { onclick: showHome }, 'Rhino'), h('span.gap'), status,
-    h('button', { onclick: showOrgs }, 'Organizations'), h('button', { onclick: attempt(async () => { await api('POST', 'logout', {}); showLogin(); }) }, 'Sign out')), h('main', null, kids));
-  api('GET', 'brain').then(b => status.replaceChildren(h('span.dot.' + (b.ok ? 'ok' : 'bad')), `${b.text} (${b.model})`)).catch(() => {});
+  app.replaceChildren(h('header', null, h('img', { src: '/rhino.jpg', alt: '' }), h('button.name', { onclick: showHome }, 'Rhino'), h('span.gap'), analyst && status,
+    analyst && h('button', { onclick: showOrgs }, 'Organizations'), h('button', { onclick: attempt(async () => { await api('POST', 'logout', {}); showLogin(); }) }, 'Sign out')), h('main', null, kids));
+  if (analyst) api('GET', 'brain').then(b => status.replaceChildren(h('span.dot.' + (b.ok ? 'ok' : 'bad')), `${b.text} (${b.model})`)).catch(() => {});
 }
 
 // ---- case list ----
@@ -92,21 +93,90 @@ async function refreshBase() { base = await api('GET', 'home'); }
 const showHome = attempt(async () => {
   clearInterval(timer); caseId = null; view = 'home';
   await refreshBase();
+  if (base.role !== 'analyst') return page(askBox());
   const rows = base.cases.map(c => h('tr', null,
     h('td.fit', null, h('button.link', { onclick: () => showCase(c.id) }, c.id)),
     h('td.wrap', null, c.title, h('div.small.soft', null, c.org)), h('td', null, base.types[c.type]), h('td', null, sev(c.severity)),
     h('td', null, c.busy ? 'Rhino is working' : c.status), h('td', null, c.findings), h('td', null, c.todo), h('td.fit.small', null, time(c.created))));
-  page(h('div.row.between', null, h('h1', null, 'Cases'), h('button.main', { onclick: newCase }, 'New case')),
+  page(askBox(), h('div.row.between', null, h('h1', null, 'Cases'), h('button.main', { onclick: newCase }, 'New case')),
     h('div.panel', null, table(['Case', 'Title', 'Type', 'Severity', 'Status', 'Findings', 'Open steps', 'Opened (UTC)'], rows,
       base.orgs.length ? 'No cases yet. Open one when something looks wrong.' : 'Start by adding an organization. Each case belongs to one, and their data never mixes.')));
 });
 
-function newCase() {
-  if (!base.orgs.length) return newOrg(newCase);
+// ---- ask Rhino, for anyone ----
+const EXAMPLES = ['My computer is very slow since this morning.', 'I keep getting sign-in codes I did not ask for.', 'I clicked a link in an email and now I am worried.', 'I cannot open a shared folder that worked yesterday.'];
+function askBox() {
+  const f = h('form', { onsubmit: attempt(async e => {
+    e.preventDefault();
+    const b = f.querySelector('button.main');
+    b.disabled = true;
+    try { showAsk((await api('POST', 'asks', { question: box.value })).id); } finally { b.disabled = false; }
+  }) },
+  h('label', null, 'What is happening? When did it start? What did you already try?', h('textarea', { name: 'question', required: true, maxlength: 8000, rows: 5 })),
+  h('p.small.soft', null, 'Never type a password here.'),
+  h('button.main', null, 'Ask Rhino'),
+  h('div.row.starters', null, h('span.small.soft', null, 'Or start with:'), EXAMPLES.map(x => h('button.small', { type: 'button', onclick: () => { box.value = x + ' '; box.focus(); } }, x))));
+  const box = f.querySelector('textarea');
+  return h('section.panel.ask', null, h('div.row.intro', null, h('img', { src: '/rhino.jpg', alt: '' }), h('div', null, h('h1', null, 'Tell Rhino what is wrong'), h('p.soft', null, 'Use your own words. He tells you what is probably going on, what to do step by step, and when to call someone.'))), f,
+    base.asks.length > 0 && h('details', null, h('summary.small', null, `Earlier questions (${base.asks.length})`), h('ul', null, base.asks.map(a => h('li.wrap', null, h('button.link', { onclick: () => showAsk(a.id) }, a.question), h('span.small.soft', null, ` ${a.analyst}, ${time(a.time)} UTC`))))));
+}
+
+const working = s => s.job && ['queued', 'running'].includes(s.job.status);
+const showAsk = attempt(async id => {
+  clearInterval(timer); caseId = null; view = 'ask' + id; let last = '';
+  const draw = async force => {
+    const s = await api('GET', 'asks/' + id);
+    if (view !== 'ask' + id) return;
+    clearInterval(timer);
+    if (working(s)) timer = setInterval(() => { if (!document.hidden) draw().catch(() => {}); }, 2000);
+    const text = JSON.stringify(s);
+    if (!force && text === last) return;
+    last = text;
+    const old = document.getElementById('message'), kept = old && { value: old.value, focus: document.activeElement === old };
+    drawAsk(s, () => draw(true));
+    const box = document.getElementById('message');
+    if (box && kept) { box.value = kept.value; if (kept.focus) box.focus(); }
+  };
+  await draw(true);
+});
+
+function drawAsk(s, redraw) {
+  const a = s.answer, busy = working(s), analyst = base.role === 'analyst';
+  const go = path => attempt(async () => { await api('POST', `asks/${s.id}/${path}`, {}); await redraw(); });
+  const say = attempt(async text => { await api('POST', `asks/${s.id}/chat`, { message: text }); await redraw(); });
+  const line = (label, text) => text && h('p.wrap', null, h('b', null, label + ': '), h('span.pre', null, text));
+  const chat = h('form', { onsubmit: e => { e.preventDefault(); const text = box.value.trim(); if (text) { box.value = ''; say(text); } } },
+    h('div.row.starters', null, ['That worked, thank you.', 'I did the steps and it did not help.', 'I do not understand the steps. Please explain them more simply.'].map(t => h('button.small', { type: 'button', disabled: busy, onclick: () => say(t) }, t))),
+    h('label', null, 'Or tell Rhino what you see now', h('textarea', { id: 'message', required: true, maxlength: 4000 })), h('button.main', { disabled: busy }, 'Send'));
+  const box = chat.querySelector('textarea');
+  const scroll = window.scrollY;
+  const answered = s.messages.length && s.messages.at(-1).role === 'analyst';
+  page(h('div.row.between', null, h('button', { onclick: showHome }, 'Ask something else'), analyst && h('div.row', null,
+      h('button', { onclick: () => newCase({ title: s.question.split('\n')[0].slice(0, 120), description: s.question }) }, 'Open a case from this'),
+      h('button', { disabled: busy, onclick: attempt(async () => { if (confirm('Delete this question and its answers?')) { await api('DELETE', 'asks/' + s.id); showHome(); } }) }, 'Delete'))),
+    s.emergency.length > 0 && h('section.panel.stop', { role: 'alert' }, h('h2', null, 'Do this first'), s.emergency.map(t => h('p', null, t))),
+    h('section.panel', null, h('h2', null, `You asked (question ${s.id})`), h('div.pre', null, s.question)),
+    busy && !answered && h('section.panel', { role: 'status' }, h('div.row.between', null, h('span', null, 'Rhino is thinking. This can take a few minutes, and you can leave this page open.'), h('button', { onclick: go('stop') }, 'Stop'))),
+    !a && !busy && h('section.panel', null, h('p.wrap', null, 'Rhino could not answer this time. If it is urgent, call a person instead of waiting.'), h('p.small.soft.wrap', null, s.job && s.job.progress.length ? s.job.progress.at(-1).text : ''), h('button.main', { onclick: go('again') }, 'Ask again')),
+    a && h('section.panel', null, h('h2', null, 'What Rhino thinks'), h('p.pre', null, a.opinion), h(a.urgency === 'Call someone now' ? 'p.sev.Critical' : 'p.sev', null, a.urgency)),
+    a && a.steps.length > 0 && h('section.panel', null, h('h2', null, 'What to do, in this order'), h('ol.steps', null, a.steps.map(x => h('li.wrap', null, h('b', null, x.do), x.expect && h('div.soft', null, x.expect))))),
+    a && h('section.panel', null, h('h2', null, 'Stop and call your IT person if'), h('p.pre', null, a.stop_when || 'You are not sure about a step.'), h('p.small.soft', null, `Tell them it is question ${s.id} in Rhino.`)),
+    a && h('section.panel', null, h('h2', null, 'What could be causing it'), h('ul', null, a.causes.map(c => h('li.wrap', null, h('b', null, c.cause), ` (${c.likelihood.toLowerCase()}). `, c.why)))),
+    a && h('section.panel', null, h('h2', null, 'Talk to Rhino about it'), a.questions.length > 0 && [h('p', null, 'It would help him to know:'), h('ul', null, a.questions.map(q => h('li.wrap', null, q)))],
+      h('div.chat', null, s.messages.map(m => h('div.msg.' + m.role, null, m.role === 'rhino' && h('img', { src: '/rhino.jpg', alt: 'Rhino' }), h('div.pre', null, m.content))), busy && answered && h('div.msg.rhino', { role: 'status' }, h('img', { src: '/rhino.jpg', alt: '' }), h('div.row', null, h('span.soft', null, 'Rhino is thinking'), h('button', { onclick: go('stop') }, 'Stop')))), chat),
+    a && h('details.panel', null, h('summary', null, 'Details for an IT person'), s.type && line('Closest incident type', s.type), a.for_it.length > 0 && line('Steps left to IT', a.for_it.join('\n')),
+      a.causes.map(c => h('div.cause', null, h('h3.wrap', null, c.cause), line('Check', c.it_check), line('Fix', c.it_fix)))),
+    h('p.small.soft.panel', null, 'Rhino is an AI. He knows only what you typed, has not looked at your computer, and can be wrong.'));
+  window.scrollTo(0, scroll);
+}
+
+function newCase(from) {
+  from = from && from.title ? from : {};
+  if (!base.orgs.length) return newOrg(() => newCase(from));
   const d = modal('New case', false, form([
     h('label', null, 'Organization', h('select', { name: 'org' }, options(base.orgs.map(o => [String(o.id), o.name])))),
-    h('label', null, 'Title', h('input', { name: 'title', required: true, maxlength: 200, placeholder: 'Suspicious sign-ins for the finance mailbox' })),
-    h('label', null, 'What was reported', h('textarea', { name: 'description', maxlength: 8000, placeholder: 'Who noticed it, when, and what they saw' })),
+    h('label', null, 'Title', h('input', { name: 'title', required: true, maxlength: 200, value: from.title || '', placeholder: 'Suspicious sign-ins for the finance mailbox' })),
+    h('label', null, 'What was reported', h('textarea', { name: 'description', maxlength: 8000, value: from.description || '', placeholder: 'Who noticed it, when, and what they saw' })),
     h('label', null, 'Type', h('select', { name: 'type' }, options([['', 'Let Rhino decide'], ...Object.entries(base.types)])))],
   'Open case', async v => { const r = await api('POST', 'cases', { ...v, org: Number(v.org) }); d.close(); tab = 'evidence'; showCase(r.id); }));
 }
@@ -309,8 +379,9 @@ const TABS = {
       h('label', null, 'Message', h('textarea', { id: 'message', required: true, maxlength: 4000, onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } } })), h('button.main', { disabled: busy() }, 'Send'));
     const box = form.querySelector('textarea');
     const last = busy() && state.job.progress.at(-1);
+    const starters = ['What is your opinion: the likely causes, how to check each one, and how to fix it?', 'What should I do first, and why?', 'Is there a harmless explanation for this?'];
     return h('section.panel', null, h('div.chat', null, state.messages.length ? state.messages.map(m => h('div.msg.' + m.role, null, m.role === 'rhino' && h('img', { src: '/rhino.jpg', alt: 'Rhino' }), h('div.pre', null, m.content))) : h('p.soft', null, 'Ask about this case, such as "What did this account do after the first bad sign-in?" Rhino searches the evidence and cites it.'),
-      busy() && h('div.msg.rhino', { role: 'status' }, h('img', { src: '/rhino.jpg', alt: '' }), h('div.soft.wrap', null, last ? last.text : 'Rhino is reading the case'))), form);
+      busy() && h('div.msg.rhino', { role: 'status' }, h('img', { src: '/rhino.jpg', alt: '' }), h('div.soft.wrap', null, last ? last.text : 'Rhino is reading the case'))), h('div.row.starters', null, starters.map(q => h('button.small', { type: 'button', onclick: () => { box.value = q; box.focus(); } }, q))), form);
   },
   log: () => h('section.panel', null, table(['Time (UTC)', 'Who', 'What'], state.log.map(l => h('tr', null, h('td.fit.small', null, time(l.time)), h('td', null, l.actor), h('td.wrap', null, l.text))), 'Nothing yet.')),
 };

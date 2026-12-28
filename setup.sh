@@ -11,7 +11,7 @@ case "$port" in ''|*[!0-9]*) echo "The port must be a number."; exit 1;; esac
 rand() { od -An -tx1 -N"$1" /dev/urandom | tr -d " \n"; }
 umask 077
 sed -e "s|^SITE_HOST=.*|SITE_HOST=$host|" -e "s|^APP_PORT=.*|APP_PORT=$port|" \
-    -e "s|^RHINO_PASSWORD=.*|RHINO_PASSWORD=$(rand 10)|" -e "s|^RHINO_SECRET=.*|RHINO_SECRET=$(rand 32)|" .env.example > .env
+    -e "s|^RHINO_PASSWORD=.*|RHINO_PASSWORD=$(rand 10)|" -e "s|^RHINO_ASK_PASSWORD=.*|RHINO_ASK_PASSWORD=$(rand 8)|" -e "s|^RHINO_SECRET=.*|RHINO_SECRET=$(rand 32)|" .env.example > .env
 echo "Created .env. Next, run these two:"
 echo "  ./rhino.sh model    downloads the model (several GB)"
 echo "  ./rhino.sh up       starts Rhino"

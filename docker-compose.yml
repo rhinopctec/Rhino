@@ -33,6 +33,7 @@ services:
     tmpfs: [/tmp]
     environment:
       RHINO_PASSWORD: ${RHINO_PASSWORD:?Run ./setup.sh first}
+      RHINO_ASK_PASSWORD: ${RHINO_ASK_PASSWORD:-}
       RHINO_SECRET: ${RHINO_SECRET:?Run ./setup.sh first}
       RHINO_MODEL: ${RHINO_MODEL:-qwen3.5:9b}
       RHINO_CONTEXT: ${RHINO_CONTEXT:-16384}

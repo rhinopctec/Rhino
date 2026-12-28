@@ -19,13 +19,13 @@ import fake_ollama  # noqa: E402
 FAKE = fake_ollama.serve()
 threading.Thread(target=FAKE.serve_forever, daemon=True).start()
 TMP = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-os.environ.update(RHINO_DATA=TMP.name, RHINO_SECRET="s" * 40, RHINO_PASSWORD="correct-horse-battery", RHINO_MODEL="test",
+os.environ.update(RHINO_DATA=TMP.name, RHINO_SECRET="s" * 40, RHINO_PASSWORD="correct-horse-battery", RHINO_ASK_PASSWORD="only-for-asking", RHINO_MODEL="test",
                   OLLAMA_URL=f"http://127.0.0.1:{FAKE.server_port}", RHINO_INSECURE_COOKIE="1")
 
 from docx import Document  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
-from app import agent, connectors, db, docs, hunts, ingest, knowledge, playbooks, security, server  # noqa: E402
+from app import agent, ask, connectors, db, docs, hunts, ingest, knowledge, playbooks, security, server  # noqa: E402
 
 db.init()
 agent.run_workers()
@@ -137,6 +137,21 @@ class Runbooks(unittest.TestCase):
             self.assertNotIn("calc", text)
             self.assertNotRegex(text, r"\{(user|host|ip)\}")
         self.assertIn("dana@example.com", json.dumps(playbooks.steps("bec", {"user": "dana@example.com"})))
+
+
+class Emergencies(unittest.TestCase):
+    def test_everyday_words_get_urgent_advice(self):
+        for said, want in {"All my files are locked and there is a note": "Do not pay", "I clicked the link and typed my password": "change that password",
+                           "I sent the money to the new bank": "call the bank", "A man from Microsoft called me": "hang up", "I bought gift cards for my boss": "call the bank",
+                           "My phone keeps asking me to approve a sign-in": "press No", "I keep getting sign-in codes I did not ask for.": "press No"}.items():
+            self.assertIn(want, " ".join(ask.emergencies(said)), said)
+        for calm in ("My printer is out of paper", "The computer is slow", "I cannot open a shared folder", "I forgot my password", "How do I set up the authenticator app?"):
+            self.assertEqual(ask.emergencies(calm), [], calm)
+
+    def test_serious_problems_are_never_played_down(self):
+        a = dict(opinion="x", kind="ransomware", urgency="Not urgent", steps=[{"do": "Turn off your antivirus", "expect": ""}], stop_when="", causes=[{"cause": "c", "likelihood": "?"}], questions=None)
+        t = ask.tidy(a)
+        self.assertEqual((t["urgency"], t["steps"], t["for_it"]), ("Call someone now", [], ["Turn off your antivirus"]))
 
 
 class FieldGuide(unittest.TestCase):
@@ -270,12 +285,12 @@ class Documents(unittest.TestCase):
 
 class Connections(unittest.TestCase):
     def setUp(self):
-        self.a, self.b = org(f"A{time.time_ns()}"), org(f"B{time.time_ns()}")
+        self.a, self.b = org(f"A {self.id()}"), org(f"B {self.id()}")
         connectors.save(self.a, "defender", {"tenant": GUID, "client_id": GUID, "client_secret": "top-secret"})
 
     def test_keys_are_encrypted_and_not_shown(self):
         self.assertNotIn("top-secret", json.dumps(db.row("SELECT * FROM orgs WHERE id=?", self.a)))
-        self.assertNotIn("top-secret", json.dumps(server.home(None)))
+        self.assertNotIn("top-secret", json.dumps(server.home(mock.Mock(role="analyst"))))
         self.assertEqual(connectors.settings(self.a)["defender"]["client_secret"], "top-secret")
 
     def test_one_organization_cannot_use_anothers(self):
@@ -334,13 +349,13 @@ class Web(unittest.TestCase):
         c.close()
         return r, data
 
-    def login(self):
-        r, _ = self.call("POST", "/api/login", {"password": "correct-horse-battery"})
+    def login(self, password="correct-horse-battery"):
+        r, _ = self.call("POST", "/api/login", {"password": password})
         self.assertEqual(r.status, 200)
         return r.headers["Set-Cookie"].split(";")[0]
 
     def test_everything_needs_sign_in(self):
-        for m, p in (("GET", "/api/home"), ("GET", "/api/cases/IR-2026-001"), ("GET", "/api/cases/IR-2026-001/export"), ("POST", "/api/cases"), ("DELETE", "/api/orgs/1/connectors/wazuh")):
+        for m, p in (("GET", "/api/home"), ("GET", "/api/asks/1"), ("POST", "/api/asks"), ("GET", "/api/cases/IR-2026-001"), ("GET", "/api/cases/IR-2026-001/export"), ("POST", "/api/cases"), ("DELETE", "/api/orgs/1/connectors/wazuh")):
             self.assertEqual(self.call(m, p, {})[0].status, 401, p)
 
     def test_forged_and_odd_requests(self):
@@ -355,6 +370,53 @@ class Web(unittest.TestCase):
             self.assertEqual(self.call("POST", "/api/login", {"password": "no"}, X_Real_IP="5.5.5.5")[0].status, 401)
         self.assertEqual(self.call("POST", "/api/login", {"password": "correct-horse-battery"}, X_Real_IP="5.5.5.5")[0].status, 429)
         self.login()
+
+    def test_ask_only_sign_in(self):
+        boss, one, two = self.login(), self.login("only-for-asking"), self.login("only-for-asking")
+        go = lambda ck, m, p, b=None: json.loads(self.call(m, p, b, ck)[1])
+        self.assertEqual(set(go(one, "GET", "/api/home")), {"role", "asks"})
+        self.assertIn("Enter the question", go(one, "POST", "/api/asks", {"question": " "})["error"])
+        aid = go(one, "POST", "/api/asks", {"question": "I keep being asked for my password. Event 4625."})["id"]
+        wait(f"ASK-{aid}")
+        s = go(one, "GET", f"/api/asks/{aid}")
+        self.assertEqual([c["cause"] for c in s["answer"]["causes"]], ["An old saved password", "Someone is guessing your password"])
+        self.assertEqual(([x["do"][:7] for x in s["answer"]["steps"]], len(s["answer"]["for_it"])), (["Restart", "Enter y"], 1))
+        self.assertIn("Windows event 4625 means: failed logon", json.dumps(fake_ollama.SEEN))
+        self.assertEqual((s["answer"]["urgency"], s["emergency"]), ("Deal with it today", []))
+        row = db.row("SELECT * FROM asks WHERE id=?", aid)
+        self.assertEqual(ask.view({**row, "question": "I typed my password on a fake page"})["answer"]["urgency"], "Call someone now")
+        go(one, "POST", f"/api/asks/{aid}/chat", {"message": "That did not help"})
+        wait(f"ASK-{aid}")
+        self.assertEqual([m["role"] for m in go(one, "GET", f"/api/asks/{aid}")["messages"]], ["analyst", "rhino"])
+        # Another Ask-only person sees none of it, and nobody with that sign-in reaches a case
+        self.assertEqual(go(two, "GET", "/api/home")["asks"], [])
+        for m, p in (("GET", ""), ("POST", "/chat"), ("POST", "/stop"), ("POST", "/again"), ("DELETE", "")):
+            self.assertEqual(self.call(m, f"/api/asks/{aid}{p}", {"message": "x"}, two)[0].status, 404, (m, p))
+        blocked = {(m, pattern.pattern) for m, pattern, _ in server.ROUTES if not pattern.pattern.startswith(("/api/asks", "/api/home", "/api/brain"))}
+        self.assertGreater(len(blocked), 15)
+        for m, pattern in blocked:
+            path = pattern.replace(r"\Z", "").replace(r"(IR-\d{4}-\d{3,})", "IR-2026-001").replace(r"(\d+)", "1").replace(r"(\w+)", "wazuh").replace(r"(E-\d+)", "E-001").replace(r"(F-\d+)", "F-001").replace(r"(A-\d+)", "A-001")
+            self.assertNotIn("(", path)
+            self.assertEqual(self.call(m, path, {}, one)[0].status, 403, path)
+        # The analyst sees the question and can delete it
+        self.assertIn(aid, [a["id"] for a in go(boss, "GET", "/api/home")["asks"]])
+        go(boss, "DELETE", f"/api/asks/{aid}")
+        self.assertEqual(self.call("GET", f"/api/asks/{aid}", cookie=boss)[0].status, 404)
+
+    def test_ask_password_can_be_off(self):
+        with mock.patch.dict(os.environ, RHINO_ASK_PASSWORD=""):
+            self.assertEqual(self.call("POST", "/api/login", {"password": ""}, X_Real_IP="6.6.6.6")[0].status, 401)
+        with mock.patch.dict(os.environ, RHINO_ASK_PASSWORD="correct-horse-battery"), self.assertRaises(RuntimeError):
+            security.check_config()
+
+    def test_ask_says_when_the_model_is_down(self):
+        ck = self.login()
+        with mock.patch.object(agent.brain, "URL", "http://127.0.0.1:9"):
+            aid = json.loads(self.call("POST", "/api/asks", {"question": "Slow PC"}, ck)[1])["id"]
+            wait(f"ASK-{aid}")
+        s = json.loads(self.call("GET", f"/api/asks/{aid}", cookie=ck)[1])
+        self.assertEqual((s["answer"], s["job"]["status"]), (None, "failed"))
+        self.assertIn("not available", s["job"]["progress"][-1]["text"])
 
     def test_whole_flow(self):
         ck = self.login()

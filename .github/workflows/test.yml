@@ -38,7 +38,7 @@ jobs:
         run: |
           git archive --prefix=Rhino-main/ -o /tmp/rhino.tar.gz HEAD
           export RHINO_SOURCE=/tmp/rhino.tar.gz
-          RHINO_HOST=localhost RHINO_MODEL=qwen3.5:4b bash < install.sh | sed 's/^Password:.*/Password: hidden/'
+          RHINO_HOST=localhost RHINO_MODEL=qwen3.5:4b bash < install.sh | sed -E 's/^(Password|Ask-only):.*/\1: hidden/'
           before=$(sha256sum ~/docker/rhino/.env)
           bash < install.sh | tee /tmp/again
           grep -q 'not changed' /tmp/again

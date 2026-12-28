@@ -60,6 +60,13 @@ To update it, run this again with RHINO_DIR set to that folder."
     sed -i "s|^RHINO_MODEL=.*|RHINO_MODEL=$model|" .env
   fi
 
+  # Older installs get the Ask-only password. A blank line means it was turned off on purpose
+  local added=""
+  if ! grep -q '^RHINO_ASK_PASSWORD=' .env; then
+    added=1
+    printf '\n# For people who only ask Rhino questions. It cannot open cases. Blank turns it off.\nRHINO_ASK_PASSWORD=%s\n' "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" >> .env
+  fi
+
   say "Building and starting Rhino"
   ./rhino.sh up </dev/null
   if [ "$(setting COMPOSE_PROFILES)" = local ] && ! docker compose exec -T ollama ollama show "$(setting RHINO_MODEL)" </dev/null >/dev/null 2>&1; then
@@ -70,6 +77,7 @@ To update it, run this again with RHINO_DIR set to that folder."
   say "Rhino is ready"
   echo "Open:      https://$(setting SITE_HOST):$(setting APP_PORT)"
   if [ -n "$host" ]; then echo "Password:  $(setting RHINO_PASSWORD)"; else echo "Password:  not changed"; fi
+  if [ -n "$host$added" ]; then echo "Ask-only:  $(setting RHINO_ASK_PASSWORD)   (for people who only ask questions, cannot open cases)"; fi
   echo "Folder:    $dir"
   echo "Your browser warns about the certificate at first. To fix that, run: $dir/rhino.sh cert"
 }

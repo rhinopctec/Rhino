@@ -10,7 +10,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import agent, brain, connectors, db, docs, hunts, ingest, knowledge, playbooks, security
+from . import agent, ask, brain, connectors, db, docs, hunts, ingest, knowledge, playbooks, security
 
 STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD = int(os.environ.get("RHINO_MAX_UPLOAD_MB", "300")) * 1024 * 1024
@@ -63,7 +63,9 @@ def analyst(r):
 
 @route("GET", "/api/home")
 def home(r):
-    return {"cases": db.rows("""SELECT c.id,c.title,c.type,c.severity,c.status,c.created,o.name org,
+    if r.role != "analyst":
+        return {"role": r.role, "asks": list_asks(r)}
+    return {"role": r.role, "asks": list_asks(r), "cases": db.rows("""SELECT c.id,c.title,c.type,c.severity,c.status,c.created,o.name org,
                 (SELECT COUNT(*) FROM findings f WHERE f.case_id=c.id AND f.status!='False positive') findings,
                 (SELECT COUNT(*) FROM actions a WHERE a.case_id=c.id AND a.status!='Done' AND a.stage!='improve') todo,
                 EXISTS(SELECT 1 FROM jobs j WHERE j.case_id=c.id AND j.status IN ('queued','running')) busy
@@ -130,6 +132,86 @@ def add_case(r):
         agent.save_review(cid, manual=["type"])
     agent.set_playbook(cid, kind)
     return {"id": cid}
+
+
+def need_ask(r, aid):
+    row = db.row("SELECT * FROM asks WHERE id=?", int(aid))
+    if not row or (r.role != "analyst" and row["owner"] != security.owner(r.cookie())):
+        raise Problem(404, "There is no such question")
+    return row
+
+
+ASK = r"/api/asks/(\d{1,12})"
+ASK_ONLY = re.compile(r"/api/(home|brain|asks(/\d{1,12}(/(again|chat|stop))?)?)\Z")  # all that the Ask-only sign-in may reach
+
+
+def list_asks(r):
+    if r.role == "analyst":
+        return db.rows("SELECT id,time,analyst,substr(question,1,160) question FROM asks ORDER BY id DESC LIMIT 15")
+    return db.rows("SELECT id,time,analyst,substr(question,1,160) question FROM asks WHERE owner=? ORDER BY id DESC LIMIT 15", security.owner(r.cookie()))
+
+
+@route("POST", "/api/asks")
+def add_ask(r):
+    text, mine = need_text(r.json(), "question", 8000), security.owner(r.cookie())
+    if db.row("SELECT 1 FROM asks a JOIN jobs j ON j.case_id='ASK-'||a.id WHERE a.owner=? AND j.status IN ('queued','running')", mine):
+        raise Problem(400, "Rhino is still working on your last question. Wait for it, or stop it first")
+    aid = db.run("INSERT INTO asks(time,analyst,owner,question) VALUES(?,?,?,?)", db.now(), analyst(r), mine, text).lastrowid
+    agent.start(f"ASK-{aid}", "ask")
+    return {"id": aid}
+
+
+@route("GET", ASK)
+def get_ask(r, aid):
+    row = need_ask(r, aid)
+    key = f"ASK-{row['id']}"
+    job = db.row("SELECT status,progress FROM jobs WHERE case_id=? ORDER BY id DESC LIMIT 1", key)
+    if job:
+        job["progress"] = json.loads(job["progress"])
+    return {**ask.view(row), "job": job, "messages": db.rows("SELECT role,content FROM messages WHERE case_id=? ORDER BY id", key)}
+
+
+@route("POST", ASK + "/again")
+def ask_again(r, aid):
+    return {"job": agent.start(f"ASK-{need_ask(r, aid)['id']}", "ask")}
+
+
+@route("POST", ASK + "/chat")
+def ask_more(r, aid):
+    return send_message(f"ASK-{need_ask(r, aid)['id']}", need_text(r.json(), "message", 4000))
+
+
+@route("POST", ASK + "/stop")
+def ask_stop(r, aid):
+    return stop_job(f"ASK-{need_ask(r, aid)['id']}")
+
+
+@route("DELETE", ASK)
+def drop_ask(r, aid):
+    key = f"ASK-{need_ask(r, aid)['id']}"
+    if db.row("SELECT 1 FROM jobs WHERE case_id=? AND status IN ('queued','running')", key):
+        raise Problem(400, "Stop Rhino first")
+    for table in ("messages", "jobs", "log"):
+        db.run(f"DELETE FROM {table} WHERE case_id=?", key)
+    db.run("DELETE FROM asks WHERE id=?", int(aid))
+    return {}
+
+
+def stop_job(key):
+    j = db.row("SELECT id FROM jobs WHERE case_id=? AND status IN ('queued','running')", key)
+    if j:
+        agent.stop(j["id"])
+    return {}
+
+
+def send_message(key, text):
+    # Saved first, because the worker may read it at once
+    mid = db.run("INSERT INTO messages(case_id,time,role,content) VALUES(?,?,'analyst',?)", key, db.now(), text).lastrowid
+    try:
+        return {"job": agent.start(key, "chat")}
+    except ValueError:
+        db.run("DELETE FROM messages WHERE id=?", mid)
+        raise
 
 
 CASE = r"/api/cases/(IR-\d{4}-\d{3,})"
@@ -292,23 +374,13 @@ def run(r, cid):
 
 @route("POST", CASE + "/stop")
 def stop(r, cid):
-    j = db.row("SELECT id FROM jobs WHERE case_id=? AND status IN ('queued','running')", cid)
-    if j:
-        agent.stop(j["id"])
-    return {}
+    return stop_job(cid)
 
 
 @route("POST", CASE + "/chat")
 def chat(r, cid):
     need_case(cid)
-    text = need_text(r.json(), "message", 4000)
-    # Saved first, because the worker may read it at once
-    mid = db.run("INSERT INTO messages(case_id,time,role,content) VALUES(?,?,'analyst',?)", cid, db.now(), text).lastrowid
-    try:
-        return {"job": agent.start(cid, "chat")}
-    except ValueError:
-        db.run("DELETE FROM messages WHERE id=?", mid)
-        raise
+    return send_message(cid, need_text(r.json(), "message", 4000))
 
 
 @route("POST", CASE + "/documents")
@@ -412,8 +484,12 @@ class Handler(BaseHTTPRequestHandler):
     def fail(self, code, text):
         if self.sent:
             self.close_connection = True
-        else:
-            self.reply(code, {"error": text})
+            return
+        size = self.headers.get("Content-Length", "")
+        if not self.read_body and size.isdigit() and int(size) <= 65536:  # closing on unread data can lose the message
+            self.rfile.read(int(size))
+            self.read_body = True
+        self.reply(code, {"error": text})
 
     def dispatch(self, path):
         method = self.command
@@ -434,11 +510,14 @@ class Handler(BaseHTTPRequestHandler):
             if not token:
                 raise Problem(401, "Wrong password")
             return self.reply(200, {}, [("Set-Cookie", f"rhino={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={security.SESSION_HOURS * 3600}{secure}")])
-        if not security.valid(self.cookie()):
+        self.role = security.role(self.cookie())
+        if not self.role:
             raise Problem(401, "Please sign in")
         if method == "POST" and path == "/api/logout":
             security.logout(self.cookie())
             return self.reply(200, {}, [("Set-Cookie", f"rhino=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}")])
+        if self.role != "analyst" and not ASK_ONLY.match(path):
+            raise Problem(403, "This sign-in can only ask Rhino questions")
         for m, pattern, fn in ROUTES:
             hit = m == method and pattern.match(path)
             if hit:

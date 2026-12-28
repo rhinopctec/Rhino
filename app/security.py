@@ -40,6 +40,9 @@ def check_config():
     _fernet()
     if len(os.environ.get("RHINO_PASSWORD", "")) < 12:
         raise RuntimeError("RHINO_PASSWORD is missing or shorter than 12 characters. Run ./setup.sh.")
+    helper = os.environ.get("RHINO_ASK_PASSWORD", "")
+    if helper and (len(helper) < 12 or helper == os.environ["RHINO_PASSWORD"]):
+        raise RuntimeError("RHINO_ASK_PASSWORD must have at least 12 characters and differ from RHINO_PASSWORD. Leave it blank to turn it off.")
 
 
 def login(password, address):
@@ -50,21 +53,28 @@ def login(password, address):
         _fails[address] = recent
         if len(recent) >= 8:
             raise PermissionError("Too many wrong passwords. Try again in 15 minutes.")
-        good = os.environ["RHINO_PASSWORD"].encode()
-        if not hmac.compare_digest(hashlib.sha256(password.encode()).digest(), hashlib.sha256(good).digest()):
+        same = lambda good: bool(good) and hmac.compare_digest(hashlib.sha256(password.encode()).digest(), hashlib.sha256(good.encode()).digest())
+        role = "analyst" if same(os.environ["RHINO_PASSWORD"]) else "ask" if same(os.environ.get("RHINO_ASK_PASSWORD", "")) else None
+        if not role:
             recent.append(t)
             return None
         _fails.pop(address, None)
-        for k in [k for k, exp in _sessions.items() if exp < t]:
+        for k in [k for k, (exp, _) in _sessions.items() if exp < t]:
             del _sessions[k]
         token = secrets.token_urlsafe(32)
-        _sessions[token] = t + SESSION_HOURS * 3600
+        _sessions[token] = (t + SESSION_HOURS * 3600, role)
         return token
 
 
-def valid(token):
+def role(token):
+    """'analyst' sees everything, 'ask' may only ask questions and see their own. None when not signed in."""
     with _lock:
-        return bool(token) and _sessions.get(token, 0) > time.time()
+        until, who = _sessions.get(token, (0, None))
+        return who if until > time.time() else None
+
+
+def owner(token):
+    return hashlib.sha256(token.encode()).hexdigest()[:32]
 
 
 def logout(token):

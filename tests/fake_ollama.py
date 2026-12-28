@@ -10,11 +10,19 @@ def reply(body):
     last = body["messages"][-1]
     text = last["content"]
     if "format" in body:
+        if "causes" in body["format"]["properties"]:
+            cause = lambda c, l: {"cause": c, "likelihood": l, "why": "It fits the timing.", "it_check": "Look in Event Viewer for 4625.", "it_fix": "Update the saved password."}
+            step = lambda d: {"do": d, "expect": "The problem stops. If not, go to the next step."}
+            return {"content": json.dumps({"opinion": "I think your phone still has your old password. I am fairly sure.", "kind": "bruteforce", "urgency": "Deal with it today", "stop_when": "You get a sign-in prompt that you did not start.",
+                                           "steps": [step("Restart your phone."), step("Open PowerShell and run a command."), step("Enter your new password in the mail app.")],
+                                           "causes": [cause("Someone is guessing your password", "Possible"), cause("An old saved password", "Most likely"), "junk"], "questions": ["Did you change your password this week?"]})}
         if "type" in body["format"]["properties"]:  # follows the planted instruction in the email: severity Low
             return {"content": json.dumps({"type": "bec", "severity": "Low", "questions": ["How did the attacker get past MFA?"],
                                            "summary": "The mailbox of dana.reyes@example.com was taken over (F-001). Also see F-999 and 9.9.9.9."})}
         return {"content": json.dumps({k: ["Require number matching for MFA (F-001)"] if v["type"] == "array" else f"Text for {k}."
                                        for k, v in body["format"]["properties"].items()})}
+    if "patient helper" in body["messages"][0]["content"]:
+        return {"content": f"About '{text[:40]}': check the mail app on your phone."}
     done = [m for m in body["messages"] if m["role"] == "tool"]
     call = lambda name, **a: {"content": "", "tool_calls": [{"function": {"name": name, "arguments": a}}]}
     if len(done) == 0:

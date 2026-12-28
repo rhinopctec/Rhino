@@ -8,7 +8,7 @@ import re
 import threading
 from collections import Counter
 
-from . import brain, connectors, db, docs, hunts, ingest, knowledge, playbooks
+from . import ask, brain, connectors, db, docs, hunts, ingest, knowledge, playbooks
 
 SEVERITIES = ["Low", "Medium", "High", "Critical"]
 STEPS = 14
@@ -183,7 +183,7 @@ def use_tool(case, name, a):
 
 # ---- jobs ----
 
-work = queue.Queue()
+work, quick = queue.Queue(), queue.Queue()  # questions do not wait behind a long case
 _stops = set()
 
 
@@ -206,9 +206,9 @@ class Job:
 
 def start(case_id, kind, args=None):
     if db.row("SELECT 1 FROM jobs WHERE case_id=? AND status IN ('queued','running')", case_id):
-        raise ValueError("Rhino is already working on this case")
+        raise ValueError("Rhino is still working on this one")
     jid = db.run("INSERT INTO jobs(case_id,kind,args,created) VALUES(?,?,?,?)", case_id, kind, json.dumps(args or {}), db.now()).lastrowid
-    work.put(jid)
+    (quick if case_id.startswith("ASK-") else work).put(jid)
     return jid
 
 
@@ -216,9 +216,9 @@ def stop(job_id):
     _stops.add(job_id)
 
 
-def worker():
+def worker(jobs):
     while True:
-        jid = work.get()
+        jid = jobs.get()
         job = Job(db.row("SELECT * FROM jobs WHERE id=?", jid))
         db.run("UPDATE jobs SET status='running' WHERE id=?", jid)
         status = "done"
@@ -242,10 +242,13 @@ def worker():
 
 
 def run_workers():
-    threading.Thread(target=worker, daemon=True, name="rhino-worker").start()
+    for jobs in (work, quick):
+        threading.Thread(target=worker, args=(jobs,), daemon=True, name="rhino-worker").start()
 
 
 def run_job(job):
+    if job.case_id.startswith("ASK-"):
+        return ask.run(job)
     case = db.case(job.case_id)
     if job.kind == "chat":
         return chat(job, case)
@@ -526,7 +529,9 @@ def write_all(job, case):
 def chat(job, case):
     cid = case["id"]
     past = db.rows("SELECT * FROM messages WHERE case_id=? ORDER BY id DESC LIMIT 9", cid)[::-1]
-    messages = [system(case), {"role": "user", "content": data(case) + "\n\nThis is the current state of the case. Use your tools when you need more."},
+    messages = [system(case), {"role": "user", "content": data(case) + "\n\nThis is the current state of the case. Use your tools when you need more. "
+                 "When I ask for your opinion, causes or fixes, commit to one: the likely causes in order, why each fits, how to check it and how to fix it. "
+                 "Say which parts are your opinion and which the evidence shows."},
                 {"role": "assistant", "content": "Understood. I have the case in front of me."}]
     messages += [{"role": "assistant" if m["role"] == "rhino" else "user", "content": m["content"][:1500]} for m in past]
     try:

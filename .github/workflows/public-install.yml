@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - run: |
-          curl -fsSL https://raw.githubusercontent.com/rhinopctec/Rhino/main/install.sh | bash | sed 's/^Password:.*/Password: hidden/'
+          curl -fsSL https://raw.githubusercontent.com/rhinopctec/Rhino/main/install.sh | bash | sed -E 's/^(Password|Ask-only):.*/\1: hidden/'
           host=$(sed -n 's/^SITE_HOST=//p' ~/docker/rhino/.env)
           curl -fsSk "https://$host:8447/healthz"
           curl -fsSk "https://$host:8447/" | grep -q '<title>Rhino</title>'

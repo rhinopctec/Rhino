@@ -36,6 +36,15 @@ def work(cid):
 
 call("POST", "/api/login", {"password": os.environ["RHINO_PASSWORD"]})
 print("Model:", call("GET", "/api/brain").decode())
+asked = []
+for q in ("My phone keeps asking me to approve a sign-in and I am not signing in anywhere. It started this morning. Should I just press yes?",
+          "My work email stopped on my phone after I changed my password yesterday. It still works on my computer."):
+    start = time.time()
+    aid = json.loads(call("POST", "/api/asks", {"question": q}))["id"]
+    while (a := json.loads(call("GET", f"/api/asks/{aid}")))["job"]["status"] in ("queued", "running"):
+        time.sleep(3)
+    asked.append(a["answer"])
+    print(f"\nASK RHINO, {time.time() - start:.0f} s: {q}\n{json.dumps(a['answer'], indent=1)}\n", flush=True)
 org = json.loads(call("POST", "/api/orgs", {"name": f"Live test {time.time():.0f}", "kind": "lab", "brand": "rhinopctec"}))["id"]
 cid = json.loads(call("POST", "/api/cases", {"org": org, "title": "Odd MFA prompts on the finance mailbox", "description": "Dana got MFA prompts she did not start. A supplier then called about new bank details."}))["id"]
 for p in sorted((Path(__file__).parent.parent / "samples").iterdir()):
@@ -54,5 +63,5 @@ print("\nCHAT\n" + s2["messages"][-1]["content"])
 out = Path("live-output")
 out.mkdir(exist_ok=True)
 (out / "case.zip").write_bytes(call("GET", f"/api/cases/{cid}/export"))
-ok = s["job"]["status"] == "done" and c["severity"] == "Critical" and c["type"] in ("bec", "account") and len(s["documents"]) == 12 and "203.0.113.50" in s2["messages"][-1]["content"]
+ok = all(asked) and s["job"]["status"] == "done" and c["severity"] == "Critical" and c["type"] in ("bec", "account") and len(s["documents"]) == 12 and "203.0.113.50" in s2["messages"][-1]["content"]
 sys.exit(0 if ok else "The live case did not meet the checks")

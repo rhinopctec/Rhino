@@ -19,6 +19,13 @@ To choose the address or port, end the command with `| RHINO_HOST=rhino.example.
 
 The password is also on the `RHINO_PASSWORD` line in `.env`. Your browser warns about the certificate until you run `./rhino.sh cert` and trust that file on your PC.
 
+## Ask Rhino
+For anyone, with no technical knowledge needed. Describe a problem in your own words, and Rhino says what is probably going on, what to do step by step, and when to stop and call someone. Technical checks and fixes are in a separate section for an IT person.
+
+- **Give non-technical people the Ask-only password**, on the `RHINO_ASK_PASSWORD` line in `.env`. It cannot open cases, evidence or settings, and each person sees only the questions from their own sign-in. Analysts see all questions and can open a case from one.
+- Emergencies such as a ransom note, a shared password or a wrong payment get fixed advice at once, without waiting for the model.
+- Rhino has not looked at the computer and can be wrong.
+
 ## Work a case
 1. **Organizations:** add each client, and your employer. Data and connections never cross between them.
 2. **New case**, then drop files on **Evidence**. To practice, use the files in `samples/`.
@@ -58,7 +65,7 @@ Set these per organization. Use accounts that can only read.
 - Evidence can hold text meant to trick an AI. The model cannot lower the severity set by the detections, and it can only send out indicators already on the case list. It does write its own searches for connected systems.
 
 ## Privacy
-The model container has no internet access. Evidence leaves your server only through connections you add. There is one shared password, so everyone who signs in sees every organization. Get your employer's approval before you load its data.
+The model container has no internet access. Evidence leaves your server only through connections you add. Everyone with the main password sees every organization. The Ask-only password sees none. Get your employer's approval before you load its data.
 
 ## Settings and upkeep
 - Settings are in `.env`. For an NVIDIA GPU or Ollama on another machine, see the notes in `.env.example` and `docker-compose.gpu.yml`.

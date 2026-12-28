@@ -1,0 +1,26 @@
+[
+ {
+  "CreationDate": "2026-12-14T13:57:00Z",
+  "UserIds": "dana.reyes@example.com",
+  "Operations": "New-InboxRule",
+  "AuditData": "{\"CreationTime\": \"2026-12-14T13:57:00\", \"Operation\": \"New-InboxRule\", \"UserId\": \"dana.reyes@example.com\", \"ClientIP\": \"203.0.113.50:49211\", \"Workload\": \"Exchange\", \"Parameters\": [{\"Name\": \"Name\", \"Value\": \".\"}, {\"Name\": \"SubjectOrBodyContainsWords\", \"Value\": \"invoice;payment;wire\"}, {\"Name\": \"MoveToFolder\", \"Value\": \"RSS Feeds\"}, {\"Name\": \"MarkAsRead\", \"Value\": \"True\"}]}"
+ },
+ {
+  "CreationDate": "2026-12-14T14:01:00Z",
+  "UserIds": "dana.reyes@example.com",
+  "Operations": "Set-Mailbox",
+  "AuditData": "{\"CreationTime\": \"2026-12-14T14:01:00\", \"Operation\": \"Set-Mailbox\", \"UserId\": \"dana.reyes@example.com\", \"ClientIP\": \"203.0.113.50:49218\", \"Workload\": \"Exchange\", \"Parameters\": [{\"Name\": \"Identity\", \"Value\": \"dana.reyes@example.com\"}, {\"Name\": \"ForwardingSmtpAddress\", \"Value\": \"smtp:archive@example.net\"}, {\"Name\": \"DeliverToMailboxAndForward\", \"Value\": \"True\"}]}"
+ },
+ {
+  "CreationDate": "2026-12-14T14:18:00Z",
+  "UserIds": "dana.reyes@example.com",
+  "Operations": "Send",
+  "AuditData": "{\"CreationTime\": \"2026-12-14T14:18:00\", \"Operation\": \"Send\", \"UserId\": \"dana.reyes@example.com\", \"ClientIP\": \"203.0.113.50:49300\", \"Workload\": \"Exchange\", \"Parameters\": [{\"Name\": \"Subject\", \"Value\": \"Updated bank details for invoice 48213\"}]}"
+ },
+ {
+  "CreationDate": "2026-12-14T16:57:00Z",
+  "UserIds": "dana.reyes@example.com",
+  "Operations": "MailItemsAccessed",
+  "AuditData": "{\"CreationTime\": \"2026-12-14T16:57:00\", \"Operation\": \"MailItemsAccessed\", \"UserId\": \"dana.reyes@example.com\", \"ClientIP\": \"198.51.100.20\", \"Workload\": \"Exchange\", \"Parameters\": [{\"Name\": \"MailAccessType\", \"Value\": \"Bind\"}]}"
+ }
+]

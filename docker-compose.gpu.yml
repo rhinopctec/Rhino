@@ -1,0 +1,7 @@
+# For an NVIDIA GPU. Turn it on with the COMPOSE_FILE line in .env
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]

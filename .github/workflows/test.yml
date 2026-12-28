@@ -1,0 +1,60 @@
+name: Test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install -r requirements.txt && python -m unittest discover -s tests
+
+  windows-event-log:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: |
+          pip install evtx cryptography openpyxl python-docx
+          wevtutil epl System "$env:RUNNER_TEMP\system.evtx" "/q:*[System[(Level<=4)]]"
+          $env:RHINO_TEST_EVTX = "$env:RUNNER_TEMP\system.evtx"
+          cd tests
+          python -m unittest test_rhino.EventLog
+
+  # The real thing: setup script, Docker, HTTPS and a real local model
+  live-case:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with the real installer, then run it again as an update
+        run: |
+          git archive --prefix=Rhino-main/ -o /tmp/rhino.tar.gz HEAD
+          export RHINO_SOURCE=/tmp/rhino.tar.gz
+          RHINO_HOST=localhost RHINO_MODEL=qwen3.5:4b bash < install.sh | sed 's/^Password:.*/Password: hidden/'
+          before=$(sha256sum ~/docker/rhino/.env)
+          bash < install.sh | tee /tmp/again
+          grep -q 'not changed' /tmp/again
+          ! grep -q 'Downloading the model' /tmp/again
+          [ "$before" = "$(sha256sum ~/docker/rhino/.env)" ]
+      - name: Check that the model has no way out to the internet
+        working-directory: /home/runner/docker/rhino
+        run: |
+          if docker compose exec -T ollama timeout 10 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443'; then echo "The model can reach the internet"; exit 1; fi
+      - name: Work the sample case
+        run: export RHINO_PASSWORD="$(sed -n 's/^RHINO_PASSWORD=//p' ~/docker/rhino/.env)" && python3 tests/live_case.py https://localhost:8447
+      - working-directory: /home/runner/docker/rhino
+        run: ./rhino.sh backup && tar -tzf backups/*.tar.gz | grep rhino.db
+      - if: always()
+        working-directory: /home/runner/docker/rhino
+        run: docker compose ps -a; docker compose logs --tail 60 rhino caddy
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: live-case, path: live-output, retention-days: 7}

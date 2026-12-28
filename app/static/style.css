@@ -1,0 +1,77 @@
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0c; --panel: #16161a; --raised: #202026; --line: #33333b; --text: #ececf0; --soft: #a9a9b4;
+  --accent: #ff7a00; --on-accent: #140a00; --crit: #ff5d5d; --high: #ff9a3d; --med: #f2cc4d; --low: #7fb8ff; --good: #5fd08a;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 Inter, "Segoe UI", system-ui, sans-serif; }
+h1, h2, h3 { line-height: 1.25; margin: 0; text-wrap: balance; }
+h1 { font-size: 22px; } h2 { font-size: 16px; } h3 { font-size: 14px; }
+p { margin: 0 0 8px; } a { color: var(--accent); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 7px 13px; cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { border-color: var(--soft); }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
+button.link { background: none; border: 0; padding: 2px 4px; color: var(--accent); text-decoration: underline; white-space: normal; text-align: left; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input, select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; width: 100%; min-width: 0; }
+textarea { resize: vertical; min-height: 84px; }
+label { display: block; font-size: 13px; color: var(--soft); margin-bottom: 12px; }
+label > input, label > select, label > textarea { display: block; margin-top: 4px; color: var(--text); font-size: 15px; }
+.soft { color: var(--soft); } .small { font-size: 13px; } .mono { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+.wrap { overflow-wrap: anywhere; } .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+header { display: flex; align-items: center; gap: 12px; padding: 10px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+header .name { font-weight: 800; font-size: 19px; font-style: italic; background: none; border: 0; padding: 0; }
+header .gap { flex: 1; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--med); margin-right: 6px; }
+.dot.ok { background: var(--good); } .dot.bad { background: var(--crit); }
+main { max-width: 1240px; margin: 0 auto; padding: 24px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.row > .grow { flex: 1 1 220px; }
+.between { justify-content: space-between; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin-top: 16px; }
+.panel > h2 { margin-bottom: 10px; }
+
+.login { max-width: 360px; margin: 9vh auto 0; text-align: center; padding: 0 20px; }
+.login img { width: 168px; height: 168px; border-radius: 50%; border: 3px solid var(--accent); }
+.login h1 { font-size: 32px; font-style: italic; margin: 14px 0 2px; }
+.login form { text-align: left; margin-top: 22px; } .login button { width: 100%; }
+
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--soft); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.fit { white-space: nowrap; } td select { width: auto; min-width: 118px; padding: 4px 6px; font-size: 13px; }
+.sev { font-weight: 650; white-space: nowrap; }
+.sev.Critical, .sev.Malicious { color: var(--crit); } .sev.High { color: var(--high); } .sev.Medium, .sev.Suspicious { color: var(--med); } .sev.Low { color: var(--low); }
+.sev.Info, .sev.Unrated { color: var(--soft); }
+.dim { opacity: .5; }
+
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: 20px; overflow-x: auto; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--soft); padding: 9px 13px; }
+.tabs button[aria-selected=true] { color: var(--text); border-color: var(--accent); font-weight: 600; }
+.facts { display: flex; gap: 10px 26px; flex-wrap: wrap; margin-top: 10px; }
+.facts label { margin: 0; } .facts select { width: auto; font-size: 14px; padding: 4px 8px; }
+.progress { max-height: 210px; overflow-y: auto; margin-top: 10px; }
+.progress div { padding: 2px 0; }
+.drop { border: 1.5px dashed var(--line); border-radius: 8px; padding: 22px; text-align: center; }
+.drop.over { border-color: var(--accent); }
+.finding { border-bottom: 1px solid var(--line); padding: 13px 0; } .finding:last-child { border: 0; padding-bottom: 0; } .finding h3 { margin: 0; font-size: 15px; }
+.finding .row { margin-bottom: 4px; }
+.finding select { width: auto; font-size: 13px; padding: 4px 6px; }
+.chat { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; max-height: 58vh; overflow-y: auto; }
+.msg { max-width: 82%; padding: 10px 14px; border-radius: 8px; background: var(--raised); }
+.msg.analyst { align-self: flex-end; background: #3a2208; }
+.msg.rhino { display: flex; gap: 12px; } .msg.rhino img { width: 34px; height: 34px; border-radius: 50%; flex: none; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 22px; width: min(560px, calc(100vw - 32px)); }
+dialog.big { width: min(900px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgb(0 0 0 / .65); }
+dialog h2 { margin-bottom: 14px; font-size: 18px; }
+#toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 18px; border-radius: 6px; max-width: min(640px, 90vw); z-index: 9; }
+#toast:empty { display: none; }
+@media (max-width: 640px) { main { padding: 16px; } header { padding: 10px 16px; } .msg { max-width: 100%; } header .status { display: none; } }

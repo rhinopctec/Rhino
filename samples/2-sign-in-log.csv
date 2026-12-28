@@ -1,0 +1,23 @@
+createdDateTime,userPrincipalName,ipAddress,location.countryOrRegion,appDisplayName,clientAppUsed,status.errorCode,status.failureReason
+2026-12-14T12:05:00Z,dana.reyes@example.com,198.51.100.20,US,Office 365 Exchange Online,Browser,0,
+2026-12-14T13:05:00Z,sam.ortiz@example.com,198.51.100.20,US,Office 365 Exchange Online,Browser,0,
+2026-12-14T13:20:00Z,lee.park@example.com,198.51.100.20,US,Office 365 Exchange Online,Browser,0,
+2026-12-14T13:35:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:35:00Z,ana.cole@example.com,198.51.100.20,US,Office 365 Exchange Online,Browser,0,
+2026-12-14T13:35:20Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:35:40Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:36:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:36:20Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:36:40Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:37:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:37:20Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:37:40Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:38:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:38:20Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:38:40Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,50126,Invalid username or password
+2026-12-14T13:45:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,500121,Authentication failed during strong authentication request
+2026-12-14T13:46:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,500121,Authentication failed during strong authentication request
+2026-12-14T13:47:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,500121,Authentication failed during strong authentication request
+2026-12-14T13:48:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,500121,Authentication failed during strong authentication request
+2026-12-14T13:49:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,500121,Authentication failed during strong authentication request
+2026-12-14T13:51:00Z,dana.reyes@example.com,203.0.113.50,NL,Office 365 Exchange Online,Browser,0,

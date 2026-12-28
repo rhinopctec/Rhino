@@ -1,0 +1,4 @@
+cryptography==50.0.2
+evtx
+openpyxl==3.1.5
+python-docx==1.2.0

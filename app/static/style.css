@@ -40,10 +40,11 @@ main { max-width: 1240px; margin: 0 auto; padding: 24px; }
 .cause { margin-top: 14px; } .cause p { margin: 4px 0; } summary { cursor: pointer; }
 .stop { border-color: var(--crit); } .stop h2 { color: var(--crit); } .panel ul { margin: 0 0 8px; padding-left: 20px; }
 
-.login { max-width: 360px; margin: 9vh auto 0; text-align: center; padding: 0 20px; }
-.login img { width: 168px; height: 168px; border-radius: 50%; border: 3px solid var(--accent); }
+.login { max-width: 420px; margin: 5vh auto 0; text-align: center; padding: 0 20px; }
+.login img { width: 104px; height: 104px; border-radius: 50%; border: 3px solid var(--accent); }
 .login h1 { font-size: 32px; font-style: italic; margin: 14px 0 2px; }
-.login form { text-align: left; margin-top: 22px; } .login button { width: 100%; }
+.login form { text-align: left; margin-top: 22px; } .login form button { width: 100%; }
+.choice { display: flex; gap: 8px; margin-top: 18px; } .choice button { flex: 1; padding: 11px 8px; } .choice button[aria-pressed=true] { border-color: var(--accent); font-weight: 650; }
 
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }

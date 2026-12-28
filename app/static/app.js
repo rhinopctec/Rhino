@@ -1,7 +1,7 @@
 'use strict';
 // Everything shown here can come from an attacker's files, so text is only ever set as text, never as HTML.
 const app = document.getElementById('app');
-let base = null, view = null, tab = 'overview', caseId = null, timer = null, lastState = '', eventSearch = '';
+let base = null, view = null, tab = 'overview', caseId = null, timer = null, lastState = '', eventSearch = '', draft = '';
 
 function h(tag, props, ...kids) {
   const [name, ...cls] = tag.split('.');
@@ -63,27 +63,46 @@ function form(fields, button, submit) {
 const f_close = () => h('button', { type: 'button', onclick: e => e.target.closest('dialog').close() }, 'Cancel');
 
 // ---- sign in ----
-function showLogin() {
+// The page opens on the question box, because people who need help should not have to look for it
+function showLogin(mode) {
   clearInterval(timer); view = null; base = null;
   document.querySelectorAll('dialog').forEach(d => d.close());
+  const typed = document.querySelector('.ask textarea, .login textarea');
+  if (typed) draft = typed.value;
+  const asking = typeof mode === 'string' ? mode === 'ask' : localStorage.start !== 'cases';
   const f = h('form', { onsubmit: attempt(async e => {
     e.preventDefault();
-    const d = Object.fromEntries(new FormData(f));
-    localStorage.analyst = d.analyst.trim();
-    await api('POST', 'login', { password: d.password });
-    showHome();
+    const d = Object.fromEntries(new FormData(f)), b = f.querySelector('button.main');
+    b.disabled = true;
+    try {
+      localStorage.analyst = d.analyst.trim();
+      if (asking) draft = d.question;
+      await api('POST', 'login', { password: d.password });
+      localStorage.start = asking ? 'ask' : 'cases';
+      if (!asking) return showHome();
+      try {
+        await refreshBase();
+        const r = await api('POST', 'asks', { question: draft });
+        draft = '';
+        showAsk(r.id);
+      } catch (err) { await showHome(); throw err; }  // the question is still in the box
+    } finally { b.disabled = false; }
   }) },
-  h('label', null, 'Your name, as it should appear on documents', h('input', { name: 'analyst', required: true, maxlength: 60, value: localStorage.analyst || '', autocomplete: 'name' })),
-  h('label', null, 'Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
-  h('button.main', null, 'Sign in'));
-  app.replaceChildren(h('div.login', null, h('img', { src: '/rhino.jpg', alt: 'Rhino, a rhinoceros with glasses and a laptop' }), h('h1', null, 'Rhino'), h('p.soft', null, 'Your cybersecurity battle buddy'), f));
+  asking && h('label', null, 'What is happening? When did it start? What did you already try?', h('textarea', { name: 'question', required: true, maxlength: 8000, rows: 5, value: draft })),
+  h('label', null, asking ? 'Your name' : 'Your name, as it should appear on documents', h('input', { name: 'analyst', required: true, maxlength: 60, value: localStorage.analyst || '', autocomplete: 'name' })),
+  h('label', null, asking ? 'Rhino password (from your IT person)' : 'Password', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
+  h('button.main', null, asking ? 'Ask Rhino' : 'Sign in'));
+  const choice = (key, text) => h('button', { type: 'button', 'aria-pressed': String(asking === (key === 'ask')), onclick: () => showLogin(key) }, text);
+  app.replaceChildren(h('div.login', null, h('img', { src: '/rhino.jpg', alt: 'Rhino, a rhinoceros with glasses and a laptop' }), h('h1', null, 'Rhino'),
+    h('p.soft', null, asking ? 'Tell him what is wrong, in your own words.' : 'Your cybersecurity battle buddy'),
+    h('div.choice', null, choice('ask', 'I need help'), choice('cases', 'I work on cases')), f));
 }
 
 function page(...kids) {
   const analyst = !base || base.role === 'analyst';
   const status = h('span.status.small.soft', null, h('span.dot'), 'Checking the model');
   app.replaceChildren(h('header', null, h('img', { src: '/rhino.jpg', alt: '' }), h('button.name', { onclick: showHome }, 'Rhino'), h('span.gap'), analyst && status,
-    analyst && h('button', { onclick: showOrgs }, 'Organizations'), h('button', { onclick: attempt(async () => { await api('POST', 'logout', {}); showLogin(); }) }, 'Sign out')), h('main', null, kids));
+    analyst && h('button', { onclick: showOrgs }, 'Organizations'), h('button', { onclick: attempt(async () => { await api('POST', 'logout', {}); draft = ''; showLogin(); }) }, 'Sign out')), h('main', null, kids));
   if (analyst) api('GET', 'brain').then(b => status.replaceChildren(h('span.dot.' + (b.ok ? 'ok' : 'bad')), `${b.text} (${b.model})`)).catch(() => {});
 }
 
@@ -110,9 +129,9 @@ function askBox() {
     e.preventDefault();
     const b = f.querySelector('button.main');
     b.disabled = true;
-    try { showAsk((await api('POST', 'asks', { question: box.value })).id); } finally { b.disabled = false; }
+    try { const r = await api('POST', 'asks', { question: box.value }); draft = ''; showAsk(r.id); } finally { b.disabled = false; }
   }) },
-  h('label', null, 'What is happening? When did it start? What did you already try?', h('textarea', { name: 'question', required: true, maxlength: 8000, rows: 5 })),
+  h('label', null, 'What is happening? When did it start? What did you already try?', h('textarea', { name: 'question', required: true, maxlength: 8000, rows: 5, value: draft })),
   h('p.small.soft', null, 'Never type a password here.'),
   h('button.main', null, 'Ask Rhino'),
   h('div.row.starters', null, h('span.small.soft', null, 'Or start with:'), EXAMPLES.map(x => h('button.small', { type: 'button', onclick: () => { box.value = x + ' '; box.focus(); } }, x))));
@@ -386,4 +405,4 @@ const TABS = {
   log: () => h('section.panel', null, table(['Time (UTC)', 'Who', 'What'], state.log.map(l => h('tr', null, h('td.fit.small', null, time(l.time)), h('td', null, l.actor), h('td.wrap', null, l.text))), 'Nothing yet.')),
 };
 
-api('GET', 'home').then(showHome).catch(showLogin);
+api('GET', 'home').then(() => showHome()).catch(() => showLogin());

@@ -55,7 +55,7 @@ def parse_time(value):
             return datetime.fromtimestamp(float(s), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     except (ValueError, OverflowError, OSError):
         return None
-    iso = re.sub(r"(\.\d{6})\d+", r"\1", re.sub(r"\s*UTC$", "Z", s))
+    iso = re.sub(r"(\.\d{6})\d+", r"\1", re.sub(r"Z?\s*UTC$", "Z", s))
     d = None
     try:
         d = datetime.fromisoformat(iso)
@@ -332,6 +332,8 @@ def parse_evtx(path, p):
             eid = system.get("EventID")
             eid = eid.get("#text") if isinstance(eid, dict) else eid
             data = ev.get("EventData") or ev.get("UserData") or {}
+            if isinstance(data, dict):  # drop XML namespace noise
+                data = {k: {a: b for a, b in v.items() if a != "#attributes"} if isinstance(v, dict) else v for k, v in data.items() if k != "#attributes"}
             rec = {"EventID": eid, "Computer": system.get("Computer"), "Channel": system.get("Channel"),
                    "TimeCreated": str(r["timestamp"]), "EventData": data}
             p.event(to_event(rec))

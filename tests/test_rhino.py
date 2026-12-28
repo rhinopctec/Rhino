@@ -57,7 +57,7 @@ class Parsing(unittest.TestCase):
     def test_times(self):
         for given, want in {"2026-12-14T13:05:02.1234567Z": "2026-12-14T13:05:02Z", "2026-12-14 08:05:02-05:00": "2026-12-14T13:05:02Z",
                             "12/14/2026 1:05:02 PM": "2026-12-14T13:05:02Z", "/Date(1797253502000)/": "2026-12-14T13:05:02Z",
-                            "2026-12-14 13:05:02 UTC": "2026-12-14T13:05:02Z", "nonsense": None, "": None}.items():
+                            "2026-12-14 13:05:02 UTC": "2026-12-14T13:05:02Z", "2026-12-14T13:05:02.8389625Z UTC": "2026-12-14T13:05:02Z", "nonsense": None, "": None}.items():
             self.assertEqual(ingest.parse_time(given), want, given)
 
     def test_addresses(self):
@@ -353,8 +353,9 @@ class EventLog(unittest.TestCase):
     def test_reads_windows_log(self):
         cid = db.new_case(org("evtx"), "t", "", "a")
         ingest.add(cid, "s.evtx", Path(os.environ["RHINO_TEST_EVTX"]).read_bytes(), "s", "a")
-        e = db.row("SELECT * FROM events WHERE case_id=? LIMIT 1", cid)
-        self.assertTrue(e and e["time"] and e["host"])
+        n = db.row("SELECT COUNT(*) n, SUM(time IS NULL) undated, SUM(host='') nameless FROM events WHERE case_id=?", cid)
+        self.assertGreater(n["n"], 10)
+        self.assertEqual((n["undated"], n["nameless"]), (0, 0), db.row("SELECT note FROM evidence WHERE case_id=?", cid))
 
 
 if __name__ == "__main__":

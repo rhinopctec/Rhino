@@ -8,7 +8,7 @@ import re
 import threading
 from collections import Counter
 
-from . import brain, connectors, db, docs, hunts, ingest, playbooks
+from . import brain, connectors, db, docs, hunts, ingest, knowledge, playbooks
 
 SEVERITIES = ["Low", "Medium", "High", "Critical"]
 STEPS = 14
@@ -99,7 +99,8 @@ def checked(cid, text):
 
 def short(e):
     who = " ".join(f"{k}={e[k]}" for k in ("host", "user", "ip") if e[k])
-    return f"EV{e['id']} {e['time'] or 'no time'} [{e['ev_id']}] {who} | {e['action']} | {e['detail'][:260]}"
+    means = knowledge.meaning(e["detail"])
+    return f"EV{e['id']} {e['time'] or 'no time'} [{e['ev_id']}] {who} | {e['action']}{' (' + means + ')' if means else ''} | {e['detail'][:260]}"
 
 
 def search_events(cid, a, limit=25):
@@ -345,9 +346,10 @@ def triage(job, case):
 
 Triage this case. The detections suggest type "{kind}" and severity "{severity}".
 - type: one of {', '.join(playbooks.TYPES)}. Keep "{kind}" unless the evidence clearly points elsewhere.
-- severity: Low, Medium, High or Critical, with business impact in mind.
-- summary: 3 to 5 sentences for the analyst. What likely happened, who and what is affected, what is still not known. Cite ids.
-- questions: up to 5 questions the investigation must answer."""}],
+- severity: judge by impact, not by a tool's label. {knowledge.severity_rules()}.
+- summary: 3 to 5 sentences for the analyst. What likely happened, who and what is affected, what is still not known. Say if the activity was blocked or succeeded. Cite ids.
+- questions: up to 5 questions the investigation must answer. For "{kind}", analysts use this guide:
+{knowledge.lesson(kind)}"""}],
         obj(type={"type": "string", "enum": list(playbooks.TYPES)}, severity={"type": "string", "enum": SEVERITIES}, summary=TEXT, questions=LIST), job.stopped, 1200)
     if ans["type"] in playbooks.TYPES and ans["type"] != kind and "type" not in manual:
         job.say(f"Rhino reads this as {playbooks.TYPES[ans['type']]}, the detections said {playbooks.TYPES[kind]}")
@@ -479,7 +481,10 @@ def investigate(job, case):
 Investigate this case with your tools. Questions to answer:
 {questions}
 
-Work like this: check the worst findings by reading their events, follow the same user, device and address before and after, look for the first sign of the attacker and for what they did next. Save key moments with add_timeline and new conclusions with add_finding. Then write your conclusion in up to 250 words: what happened in order, how it started, what was reached, what is confirmed, what is likely, and what is still not known. Cite ids."""}], STEPS)
+Analyst guide for this type of incident:
+{knowledge.lesson(case["type"])}
+
+Work like this: check the worst findings by reading their events, follow the same user, device and address before and after, look for the first sign of the attacker and for what they did next: spread, ways to come back, data leaving. Look for a harmless explanation too, and say if one fits. Save key moments with add_timeline and new conclusions with add_finding. Then write your conclusion in up to 250 words: what happened in order, how it started, what was reached, what is confirmed, what is likely, and what is still not known. Cite ids."""}], STEPS)
     save_review(cid, narrative=checked(cid, answer))
     job.say("Investigation finished")
 

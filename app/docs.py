@@ -17,7 +17,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from . import db, hunts, playbooks
+from . import db, hunts, knowledge, playbooks
 
 STATIC = Path(__file__).parent / "static"
 KINDS = {
@@ -25,7 +25,7 @@ KINDS = {
     "runbook": ("Response Runbook", "docx"), "hunt_report": ("Threat Hunt Report", "docx"),
     "post_mortem": ("Post Mortem", "docx"), "custody": ("Evidence and Chain of Custody", "docx"),
     "communications": ("Communication Drafts", "docx"), "notification": ("Notification Worksheet", "docx"),
-    "handover": ("Shift Handover", "docx"), "workbook": ("Case Workbook", "xlsx"), "indicators": ("Indicator List", "csv")}
+    "handover": ("Shift Handover", "docx"), "ticket": ("Ticket Note", "txt"), "workbook": ("Case Workbook", "xlsx"), "indicators": ("Indicator List", "csv")}
 BRANDS = {"rhinopctec": dict(accent="E86A00", logo="logo-doc.png", name="RhinoPCTec"), "neutral": dict(accent="1F4E79", logo=None, name="")}
 MISSING = "Not written yet. Run the matching Rhino step, or fill this in."
 BAD_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]")
@@ -207,9 +207,15 @@ def ioc_table(d, items):
             [[i["type"], defang(i["type"], i["value"]), i["verdict"], " ".join(x for x in (i["context"], i["intel"]) if x)] for i in items], [1, 4, 1.3, 4])
 
 
+def verdict(r):
+    return ". ".join(x.rstrip(". ") for x in (r.get("verdict") or "Not decided yet", r.get("verdict_reason") or "") if x) + "."
+
+
 def incident_report(d, c, f, r):
     d.h("Summary")
     d.text(c["summary"])
+    d.h("Verdict")
+    d.text(verdict(r))
     d.h("What was reported")
     d.text(c["description"] or "No description was entered.")
     d.h("What happened")
@@ -277,7 +283,7 @@ def runbook(d, c, f, r):
         d.h("Extra steps for this case")
         d.table(["ID", "Stage", "Step", "Why"], [[a["id"], STAGE[a["stage"]], a["text"], a["why"]] for a in extra], [1, 1.3, 5, 4])
     d.h("Before you close the case")
-    d.bullets(["Every containment and eradication step is done or has a written reason.", "A new hunt finds no sign of the attacker.",
+    d.bullets(["The verdict and its reason are recorded, and the rule that raised the alert is tuned if it needs it.", "Every containment and eradication step is done or has a written reason.", "A new hunt finds no sign of the attacker.",
                "Evidence hashes are verified.", "Legal has reviewed the notification worksheet.", "The post mortem has owners and due dates."])
 
 
@@ -382,7 +388,12 @@ def notification(d, c, f, r):
 
 
 def handover(d, c, f, r):
+    signs = knowledge.stop_signs(f["findings"]) if c["status"] == "Open" else []
+    if signs:
+        d.h("Call the incident lead now if any of this is still happening")
+        d.bullets(signs)
     d.h("Where it stands")
+    d.p("Verdict: " + verdict(r))
     d.text(c["summary"])
     d.h("Findings to know about")
     d.table(["ID", "Severity", "Finding", "Status"], [[x["id"], x["severity"], x["title"], x["status"]] for x in f["findings"][:12]], [1, 1.2, 6, 1.5])
@@ -417,7 +428,7 @@ def workbook(path, c, f):
             ws.cell(1, i).fill = PatternFill("solid", fgColor="26262B")
         ws.freeze_panes = "A2"
         ws.auto_filter.ref = ws.dimensions
-    sheet("Case", ["Field", "Value"], [[k, v] for k, v in (("Case", c["id"]), ("Title", c["title"]), ("Organization", c["org"]), ("Type", playbooks.TYPES[c["type"]]), ("Severity", c["severity"]), ("Status", c["status"]), ("Analyst", c["analyst"]), ("Opened (UTC)", when(c["created"])), ("Summary", c["summary"]))], [18, 100])
+    sheet("Case", ["Field", "Value"], [[k, v] for k, v in (("Case", c["id"]), ("Title", c["title"]), ("Organization", c["org"]), ("Type", playbooks.TYPES[c["type"]]), ("Severity", c["severity"]), ("Status", c["status"]), ("Verdict", verdict(c["review"])), ("Analyst", c["analyst"]), ("Opened (UTC)", when(c["created"])), ("Summary", c["summary"]))], [18, 100])
     sheet("Timeline", ["Time (UTC)", "Event", "Evidence", "Source"], [[when(x["time"]), x["event"], x["refs"], x["source"]] for x in f["timeline"]], [20, 90, 24, 14])
     sheet("Findings", ["ID", "Severity", "Title", "Detail", "ATT&CK", "Status", "Source", "Evidence"], [[x[k] for k in ("id", "severity", "title", "detail", "mitre", "status", "source", "refs")] for x in f["findings"]], [9, 11, 40, 80, 12, 14, 11, 24])
     sheet("Indicators", ["Type", "Value", "Verdict", "Reputation", "Context"], [[x["type"], defang(x["type"], x["value"]), x["verdict"], x["intel"], x["context"]] for x in f["all_iocs"][:5000]], [12, 60, 13, 60, 40])
@@ -441,6 +452,26 @@ def indicators(path, c, f):
             w.writerow(["'" + x if x[:1] in "=+-@\t\r" else x for x in map(clean, row)])
 
 
+def ticket(path, c, f, final):
+    """A short note to paste into a ticket."""
+    from . import agent
+    who, times, r = agent.entities(c["id"]), [x["time"] for x in f["timeline"]], c["review"]
+    one = lambda v: " ".join(clean(v).split())
+    done = [a for a in f["actions"] if a["status"] == "Done"]
+    todo = [a for a in f["actions"] if a["status"] in ("To do", "In progress") and a["stage"] != "improve"]
+    lines = [f"{c['id']}{'' if final else ' DRAFT, check before you paste'}", f"What: {c['title']} ({playbooks.TYPES[c['type']]}, {c['severity']})"]
+    lines += [f"  {x['id']} {x['severity']}: {x['title']}" for x in f["findings"][:5]]
+    lines += [f"When: first seen {when(times[0])} UTC, last key event {when(times[-1])} UTC" if times else "When: [first and last seen, in UTC]",
+              f"Who and where: user {who['user'] or '[not known]'}, device {who['host'] or '[not known]'}, address {who['ip'] or '[not known]'}", "Evidence:"]
+    lines += [f"  {e['id']} {e['name']}, SHA-256 {e['sha256']}" for e in f["evidence"]] or ["  [none]"]
+    lines += [f"Verdict: {r.get('verdict') or '[not decided]'}", f"Why: {r.get('verdict_reason') or '[the facts that prove it]'}", "Done:"]
+    lines += [f"  {when(a['done_at'])} UTC {a['text']} Approved by: [name]" for a in done] or ["  [nothing is marked as done]"]
+    lines += ["Next:"] + ([f"  {a['text']} Owner: {a['owner'] or '[assign]'}" for a in todo[:8]] or ["  [no open steps]"])
+    if len(todo) > 8:
+        lines.append(f"  and {len(todo) - 8} more open steps in the case")
+    path.write_text("".join((x[:2] if x[:2] == "  " else "") + one(x) + "\r\n" for x in lines), "utf-8-sig", newline="")
+
+
 def create(cid, kind, final=False):
     title, ext = KINDS[kind]
     c, f = db.case(cid), facts(cid)
@@ -451,6 +482,8 @@ def create(cid, kind, final=False):
         workbook(path, c, f)
     elif kind == "indicators":
         indicators(path, c, f)
+    elif kind == "ticket":
+        ticket(path, c, f, final)
     else:
         d = Doc(c, title, final, wide=kind == "custody")
         globals()[kind](d, c, f, c["review"])

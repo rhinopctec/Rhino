@@ -54,5 +54,5 @@ print("\nCHAT\n" + s2["messages"][-1]["content"])
 out = Path("live-output")
 out.mkdir(exist_ok=True)
 (out / "case.zip").write_bytes(call("GET", f"/api/cases/{cid}/export"))
-ok = s["job"]["status"] == "done" and c["severity"] == "Critical" and c["type"] in ("bec", "account") and len(s["documents"]) == 11 and "203.0.113.50" in s2["messages"][-1]["content"]
+ok = s["job"]["status"] == "done" and c["severity"] == "Critical" and c["type"] in ("bec", "account") and len(s["documents"]) == 12 and "203.0.113.50" in s2["messages"][-1]["content"]
 sys.exit(0 if ok else "The live case did not meet the checks")

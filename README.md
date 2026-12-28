@@ -23,7 +23,7 @@ The password is also on the `RHINO_PASSWORD` line in `.env`. Your browser warns 
 1. **Organizations:** add each client, and your employer. Data and connections never cross between them.
 2. **New case**, then drop files on **Evidence**. To practice, use the files in `samples/`.
 3. **Work the full case**, or run one step at a time.
-4. Read the findings. Mark each one Confirmed or False positive.
+4. Read the findings. Mark each one Confirmed or False positive, then set the verdict. A case needs one before it can be closed.
 5. Mark response steps as you finish them. Reports use those times.
 6. **Documents:** update, review, then Approve. Everything is marked DRAFT until you do.
 
@@ -34,9 +34,11 @@ The password is also on the `RHINO_PASSWORD` line in `.env`. Your browser warns 
 | Investigate | Follows accounts, devices and addresses through the events, builds the timeline |
 | Post mortem | Root cause, impact, what to improve |
 
+**Field guide:** each case shows what to check first, the signs it is real and the first move for its type. A red box tells you when to call the incident lead. These rules are in `app/knowledge.py`.
+
 **Evidence he reads:** `triage.json` or the zip from IR Command Suite, `.eml`, CSV, JSON, EVTX, `.log`, `.txt`. Anything else is stored and hashed. Log times without a time zone are read as UTC.
 
-**Documents:** incident report, executive brief, response runbook with commands, hunt report, post mortem, chain of custody, communication drafts, notification worksheet, shift handover, case workbook (Excel) and indicator list (CSV).
+**Documents:** incident report, executive brief, response runbook with commands, hunt report, post mortem, chain of custody, communication drafts, notification worksheet, shift handover, ticket note, case workbook (Excel) and indicator list (CSV).
 
 ## Connections
 Set these per organization. Use accounts that can only read.

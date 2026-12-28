@@ -10,7 +10,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import agent, brain, connectors, db, docs, hunts, ingest, playbooks, security
+from . import agent, brain, connectors, db, docs, hunts, ingest, knowledge, playbooks, security
 
 STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD = int(os.environ.get("RHINO_MAX_UPLOAD_MB", "300")) * 1024 * 1024
@@ -70,7 +70,7 @@ def home(r):
                 FROM cases c JOIN orgs o ON o.id=c.org_id ORDER BY c.created DESC, c.id DESC"""),
             "orgs": [public_org(o) for o in db.rows("SELECT * FROM orgs ORDER BY name")], "types": playbooks.TYPES,
             "connectors": connectors.KINDS, "docs": {k: v[0] for k, v in docs.KINDS.items()}, "statuses": STATUSES,
-            "search": connectors.SEARCH}
+            "search": connectors.SEARCH, "verdicts": knowledge.VERDICTS}
 
 
 @route("GET", "/api/brain")
@@ -145,7 +145,8 @@ def get_case(r, cid):
     if job:
         job["progress"] = json.loads(job["progress"])
     conf = json.loads(db.row("SELECT settings FROM orgs WHERE id=?", c["org_id"])["settings"])
-    return {"case": c, "findings": f, "job": job, "timeline": docs.timeline(cid), "connected": sorted(conf),
+    return {"case": c, "findings": f, "job": job, "guide": knowledge.guide(c["type"]),
+            "stop": knowledge.stop_signs(f) if c["status"] == "Open" else [], "timeline": docs.timeline(cid), "connected": sorted(conf),
             "evidence": q("SELECT * FROM evidence WHERE case_id=? ORDER BY id"),
             "iocs": q("SELECT * FROM iocs WHERE case_id=? ORDER BY flagged DESC,id LIMIT 500"),
             "hunts": q("SELECT * FROM hunts WHERE case_id=? ORDER BY hits IS NULL DESC, hits DESC, id"),
@@ -161,6 +162,16 @@ def edit_case(r, cid):
     c, b = need_case(cid), r.json()
     manual = set(c["review"].get("manual", []))
     changes = []
+    r2 = c["review"]
+    if "verdict" in b:
+        r2["verdict"] = pick(b, "verdict", tuple(knowledge.VERDICTS))
+    if "verdict_reason" in b:
+        r2["verdict_reason"] = need_text(b, "verdict_reason", 4000, False)
+    if b.get("status", c["status"]) == "Closed" and (problem := knowledge.close_problem(r2.get("verdict"), r2.get("verdict_reason"))):
+        raise Problem(400, problem)
+    if "verdict" in b or "verdict_reason" in b:
+        agent.save_review(cid, **{k: r2[k] for k in ("verdict", "verdict_reason") if k in b})
+        changes.append(f"verdict {r2['verdict']}" if "verdict" in b else "reason for the verdict edited")
     if "status" in b:
         s = pick(b, "status", STATUSES)
         db.run("UPDATE cases SET status=?, closed=? WHERE id=?", s, db.now() if s == "Closed" else None, cid)
@@ -222,9 +233,10 @@ def find_events(r, cid):
     a = {k: v[0] for k, v in urllib.parse.parse_qs(r.query).items()}
     if re.fullmatch(r"\s*EV\d{1,15}\s*", a.get("text", "")):
         found = db.rows("SELECT * FROM events WHERE case_id=? AND id=?", cid, int(a["text"].strip()[2:]))
-        return {"total": len(found), "events": found}
-    total, found = agent.search_events(cid, a, 200)
-    return {"total": total, "events": found}
+        total = len(found)
+    else:
+        total, found = agent.search_events(cid, a, 200)
+    return {"total": total, "events": [{**e, "meaning": knowledge.meaning(e["detail"])} for e in found]}
 
 
 @route("PATCH", CASE + r"/findings/(F-\d+)")

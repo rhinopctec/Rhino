@@ -25,7 +25,7 @@ os.environ.update(RHINO_DATA=TMP.name, RHINO_SECRET="s" * 40, RHINO_PASSWORD="co
 from docx import Document  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
-from app import agent, connectors, db, docs, hunts, ingest, playbooks, security, server  # noqa: E402
+from app import agent, connectors, db, docs, hunts, ingest, knowledge, playbooks, security, server  # noqa: E402
 
 db.init()
 agent.run_workers()
@@ -139,6 +139,28 @@ class Runbooks(unittest.TestCase):
         self.assertIn("dana@example.com", json.dumps(playbooks.steps("bec", {"user": "dana@example.com"})))
 
 
+class FieldGuide(unittest.TestCase):
+    def finding(self, **k):
+        return {"id": "F-001", "key": "", "severity": "High", "mitre": "T1486", "source": "Rule", "status": "New", **k}
+
+    def test_stop_signs(self):
+        self.assertIn("F-001", knowledge.stop_signs([self.finding()])[0])
+        self.assertEqual(knowledge.stop_signs([self.finding(mitre="", severity="Critical", key="logon:203.0.113.5")]), ["An attacker may be signed in (F-001)"])
+        for quiet in (dict(status="False positive"), dict(severity="Medium"), dict(source="Rhino"), dict(mitre="T1564.008"), dict(mitre="", key="logon:x")):
+            self.assertEqual(knowledge.stop_signs([self.finding(**quiet)]), [], quiet)
+        self.assertTrue(knowledge.stop_signs([self.finding(source="Rhino", status="Confirmed")]))
+
+    def test_event_numbers_are_explained(self):
+        cid = db.new_case(org("numbers"), "t", "", "a")
+        ingest.add(cid, "x.csv", b"TimeGenerated,EventID,Computer,Account\n2026-12-14T10:00:00Z,4740,DC1,bob\n", "s", "a")
+        self.assertIn("account locked out", agent.use_tool(db.case(cid), "search_events", {"text": "4740"}))
+        self.assertEqual(knowledge.meaning("port=4740"), "")
+
+    def test_guides_match_known_types(self):
+        self.assertLessEqual(set(knowledge.GUIDE), set(playbooks.TYPES))
+        self.assertEqual(set(knowledge.SEVERITY), set(agent.SEVERITIES))
+
+
 class FullCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -158,6 +180,20 @@ class FullCase(unittest.TestCase):
         keys = {f["key"] for f in db.rows("SELECT key FROM findings WHERE case_id=?", self.cid)}
         for k in ("hunt:mail-rule", "logon:203.0.113.50", "mfa:dana.reyes@example.com", "travel:dana.reyes@example.com"):
             self.assertIn(k, keys)
+
+    def test_model_is_taught_the_guide(self):
+        sent = json.dumps(fake_ollama.SEEN)
+        self.assertIn("or a new mail rule or odd sign-in followed the click", sent)
+        self.assertIn("suspicious and unexplained", sent)
+
+    def test_ticket_note(self):
+        note = next((db.case_dir(self.cid) / "documents").glob("*Ticket Note*")).read_text("utf-8-sig")
+        for part in ("What: Finance mailbox", "2026-12-14", "user dana.reyes@example.com", "address 203.0.113.50", "SHA-256", "Verdict: [not decided]", "Next:"):
+            self.assertIn(part, note)
+
+    def test_warns_to_call_the_lead(self):
+        signs = knowledge.stop_signs(db.rows("SELECT * FROM findings WHERE case_id=?", self.cid))
+        self.assertTrue(any("signed in" in s for s in signs), signs)
 
     def test_invented_references_are_marked(self):
         self.assertIn("(F-001)", self.case["summary"])
@@ -344,6 +380,13 @@ class Web(unittest.TestCase):
         self.assertEqual((r.status, data[:2]), (200, b"PK"))
         self.assertIn("default-src 'none'", r.headers["Content-Security-Policy"])
         self.assertEqual(go("POST", f"/api/cases/{cid}/verify", {})["ok"], True)
+        shut = lambda **b: go("PATCH", f"/api/cases/{cid}", {"status": "Closed", **b})
+        self.assertIn("Set a verdict", shut()["error"])
+        self.assertIn("stays open", shut(verdict="Not sure")["error"])
+        self.assertIn("Write the reason", shut(verdict="Benign activity")["error"])
+        self.assertEqual(go("GET", f"/api/cases/{cid}")["case"]["status"], "Open")
+        self.assertEqual(shut(verdict="Benign activity", verdict_reason="Approved test, confirmed by Lee"), {})
+        self.assertEqual(go("GET", f"/api/cases/{cid}")["case"]["status"], "Closed")
         go("POST", "/api/logout", {})
         self.assertEqual(self.call("GET", "/api/home", cookie=ck)[0].status, 401)
 

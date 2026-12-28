@@ -19,7 +19,7 @@ def S(text, cmd="", check="", undo="", owner="IR lead"):
     return dict(text=text, cmd=cmd, check=check, undo=undo, owner=owner)
 
 
-ISOLATE = S("Isolate {host} from the network. Leave it powered on so memory evidence is kept.",
+ISOLATE = S("Isolate {host} from the network. Leave it powered on so memory evidence is kept. For a production system, get the owner's approval first.",
             "Defender portal: Assets > Devices > {host} > Isolate device. Without Defender, unplug the cable and turn off Wi-Fi.",
             "The device cannot reach file servers or the internet.", "Release from isolation after eradication is verified.", "Endpoint team")
 BLOCK_USER = S("Block sign-in for {user}.", "Update-MgUser -UserId '{user}' -AccountEnabled:$false",
@@ -48,8 +48,10 @@ APPS = S("Review apps that {user} has allowed and remove unknown ones.",
 BLOCK_IP = S("Block {ip} at the firewall, and in Conditional Access if it was used for cloud sign-ins.",
              "New-NetFirewallRule -DisplayName 'IR block {ip}' -Direction Outbound -RemoteAddress {ip} -Action Block",
              "New connections to the address fail.", "Remove-NetFirewallRule -DisplayName 'IR block {ip}'", "Network team")
-COLLECT = S("Collect a triage from {host} before any clean-up.", "powershell -ExecutionPolicy Bypass -File .\\Invoke-IRTriage.ps1",
+COLLECT = S("Collect a triage from {host} before any clean-up, and a memory capture if you have a tool for it.", "powershell -ExecutionPolicy Bypass -File .\\Invoke-IRTriage.ps1",
             "The triage zip is added to this case.")
+SCOPE = S("Search all devices and accounts for the same indicators. Find the first victim and the way in.",
+          "In Rhino: connect your live systems and run Hunt, or add more logs and run it again.", "Each match is in the case, or the search is recorded as empty.", "", "SOC")
 SCAN = S("Run a full antivirus scan on {host} and keep the results.", "Start-MpScan -ScanType FullScan\nGet-MpThreatDetection",
          "The scan finishes with no active threats.", "", "Endpoint team")
 PERSIST = S("Remove the malicious tasks, services and startup entries listed in the findings.",
@@ -59,7 +61,7 @@ REBUILD = S("Rebuild {host} from a trusted image if the attacker had admin acces
             "The rebuilt device is patched and monitored.", "", "Endpoint team")
 KRBTGT = S("If domain controllers were reached, reset the krbtgt password twice, with at least 10 hours between resets.", "",
            "Replication is healthy after each reset.", "", "Identity team")
-WATCH = S("Watch the affected accounts, devices and indicators closely for at least 30 days.", "",
+WATCH = S("Watch the affected accounts, devices and indicators closely for at least 30 days. Lift temporary blocks only with approval.", "",
           "An alert exists for each confirmed indicator.", "", "SOC")
 
 P = {
@@ -188,5 +190,7 @@ def fill(text, values):
 
 
 def steps(kind, values):
-    plan = P.get(kind, P["other"])
+    plan = dict(P.get(kind, P["other"]))
+    if kind not in ("dos", "device"):
+        plan["contain"] = plan["contain"] + [SCOPE]
     return {s: [{k: fill(v, values) for k, v in step.items()} for step in plan[s]] for s, _ in STAGES}

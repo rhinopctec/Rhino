@@ -40,7 +40,7 @@ const attempt = fn => async (...a) => { try { await fn(...a); } catch (e) { toas
 const time = s => s ? s.replace('T', ' ').replace('Z', '') : 'No time';
 const sev = s => h('span.sev.' + s, null, s);
 const options = (list, value) => list.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, selected: v === value }, t); });
-const select = (list, value, change, label) => h('select', { value, 'aria-label': label, onchange: attempt(async e => { await change(e.target.value); await load(true); }) }, options(list, value));
+const select = (list, value, change, label) => h('select', { value, 'aria-label': label, onchange: attempt(async e => { try { await change(e.target.value); } finally { await load(true); } }) }, options(list, value));
 const table = (head, rows, empty) => rows.length
   ? h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, head.map(x => h('th', { scope: 'col' }, x)))), h('tbody', null, rows)))
   : h('p.soft', null, empty);
@@ -195,7 +195,9 @@ function drawCase() {
     h('div.facts', null,
       h('label', null, 'Type', h('br'), select(Object.entries(base.types), c.type, v => patch({ type: v }))),
       h('label', null, 'Severity ', h('br'), select([...(c.severity === 'Unrated' || c.severity === 'Info' ? [c.severity] : []), 'Low', 'Medium', 'High', 'Critical'], c.severity, v => patch({ severity: v }))),
-      h('label', null, 'Status', h('br'), select(base.statuses, c.status, v => patch({ status: v })))),
+      h('label', null, 'Status', h('br'), select(base.statuses, c.status, v => patch({ status: v }))),
+      h('label', null, 'Verdict', h('br'), select([...(c.review.verdict ? [] : [['', 'Not decided']]), ...Object.keys(base.verdicts)], c.review.verdict || '', v => patch({ verdict: v })))),
+    state.stop.length > 0 && h('section.panel.stop', { role: 'alert' }, h('h2', null, 'Call the incident lead now if any of this is still happening'), h('ul', null, state.stop.map(s => h('li.wrap', null, s))), h('p.small.soft', null, 'This goes away when you mark the finding as a false positive or set the status to Contained.')),
     h('div.row.panel', null, steps.map(([k, t], i) => h(i ? 'button' : 'button.main', { disabled: busy() || !state.evidence.length && !state.connected.length, onclick: run(k) }, t)),
       !state.evidence.length && !state.connected.length && h('span.small.soft', null, 'Add evidence first')),
     h('div', { id: 'job' }, jobBox()),
@@ -216,7 +218,7 @@ async function showEvent(id) {
   const e = r.events[0];
   let raw = e.raw;
   try { raw = JSON.stringify(JSON.parse(e.raw), null, 2); } catch { /* plain text */ }
-  modal(`EV${e.id} from ${e.ev_id}`, true, table(['Time (UTC)', 'Device', 'User', 'Address', 'Action'], [h('tr', null, [time(e.time), e.host, e.user, e.ip, e.action].map(x => h('td.wrap', null, x)))]),
+  modal(`EV${e.id} from ${e.ev_id}`, true, table(['Time (UTC)', 'Device', 'User', 'Address', 'Action'], [h('tr', null, [time(e.time), e.host, e.user, e.ip, e.meaning ? `${e.action} (${e.meaning})` : e.action].map(x => h('td.wrap', null, x)))]),
     h('pre.mono.pre', null, raw), h('button', { onclick: x => x.target.closest('dialog').close() }, 'Close'));
 }
 
@@ -224,7 +226,10 @@ const TABS = {
   overview(c) {
     const r = c.review;
     const part = (title, key, value, empty) => h('section.panel', null, h('div.row.between', null, h('h2', null, title), h('button', { onclick: () => edit(title, key, value) }, 'Edit')), value ? h('div.pre', null, value) : h('p.soft', null, empty));
+    const g = state.guide;
     return [part('Summary', 'summary', c.summary, 'Run Triage and Rhino will write this.'),
+      part('Reason for the verdict', 'verdict_reason', r.verdict_reason, r.verdict ? base.verdicts[r.verdict] : 'Set the verdict above, then write the facts that prove it. A case needs a verdict before it can be closed.'),
+      h('section.panel', null, h('h2', null, `Field guide: ${base.types[c.type]}`), h('ul', null, [['Check first', g.check], ['Signs it is real', g.real], ['First move', g.move]].map(([a, b]) => h('li', null, h('b', null, a + ': '), b)))),
       c.description && h('section.panel', null, h('h2', null, 'What was reported'), h('div.pre', null, c.description)),
       part('What happened', 'narrative', r.narrative, 'Run Investigate and Rhino will write this.'),
       r.questions && r.questions.length && h('section.panel', null, h('h2', null, 'Questions to answer'), h('ul', null, r.questions.map(q => h('li', null, q)))),
@@ -263,7 +268,7 @@ const TABS = {
       eventSearch = box.value;
       const r = await api('GET', `cases/${caseId}/events?text=${encodeURIComponent(box.value)}`);
       out.replaceChildren(h('p.small.soft', null, `${r.total.toLocaleString()} events${r.total > r.events.length ? `, first ${r.events.length} shown` : ''}`),
-        table(['ID', 'Time (UTC)', 'Device', 'User', 'Address', 'What'], r.events.map(e => h('tr', null, h('td.fit', null, h('button.link', { onclick: attempt(() => showEvent('EV' + e.id)) }, 'EV' + e.id)), h('td.fit.small', null, time(e.time)), h('td.wrap.small', null, e.host), h('td.wrap.small', null, e.user), h('td.small', null, e.ip), h('td.mono', null, `${e.action} ${e.detail}`.slice(0, 330)))), 'No matching events.'));
+        table(['ID', 'Time (UTC)', 'Device', 'User', 'Address', 'What'], r.events.map(e => h('tr', null, h('td.fit', null, h('button.link', { onclick: attempt(() => showEvent('EV' + e.id)) }, 'EV' + e.id)), h('td.fit.small', null, time(e.time)), h('td.wrap.small', null, e.host), h('td.wrap.small', null, e.user), h('td.small', null, e.ip), h('td.mono', null, e.meaning && h('b', null, e.meaning + ' '), `${e.action} ${e.detail}`.slice(0, 330)))), 'No matching events.'));
     });
     go();
     return h('section.panel', null, h('form.row', { onsubmit: go }, h('div.grow', null, box), h('button', null, 'Search')), out);

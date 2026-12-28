@@ -22,7 +22,7 @@ The password is also on the `RHINO_PASSWORD` line in `.env`. Your browser warns 
 ## Ask Rhino
 For anyone, with no technical knowledge needed. The sign-in page opens on the question box. Describe a problem in your own words, and Rhino says what is probably going on, what to do step by step, and when to stop and call someone. Technical checks and fixes are in a separate section for an IT person.
 
-- **Give non-technical people the Ask-only password**, on the `RHINO_ASK_PASSWORD` line in `.env`. It cannot open cases, evidence or settings, and each person sees only the questions from their own sign-in. Analysts see all questions and can open a case from one.
+- **Give non-technical people the Ask-only password**, on the `RHINO_ASK_PASSWORD` line in `.env`. It cannot open cases, evidence or settings, and each person sees only the questions from their own sign-in. Analysts see all questions and can open a case from one or add it to an open case. The conversation is saved as a statement and suspected causes become questions to prove. Neither can become a finding without evidence.
 - Emergencies such as a ransom note, a shared password or a wrong payment get fixed advice at once, without waiting for the model.
 - Rhino has not looked at the computer and can be wrong.
 

@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import brain, db, knowledge, playbooks
+from . import brain, db, ingest, knowledge, playbooks
 
 LIKELY = ["Most likely", "Possible", "Less likely"]
 URGENT = ["Call someone now", "Deal with it today", "Not urgent"]
@@ -135,6 +135,35 @@ def run(job):
     row = db.row("SELECT * FROM asks WHERE id=?", int(job.case_id[4:]))
     if row:
         answer(job, row) if job.kind == "ask" else follow_up(job, row, job.case_id)
+
+
+STATEMENT = "Statement"
+
+
+def transcript(row, messages):
+    out = [f"Ask Rhino, question {row['id']}", f"Typed by: {row['analyst']}", "", f"[{row['time']}] {row['analyst']}:", row["question"]]
+    if row["answer"]:
+        out += ["", "Rhino (AI opinion, not evidence):", text_of(json.loads(row["answer"]))]
+    for m in messages:
+        out += ["", f"[{m['time']}] " + ("Rhino (AI opinion, not evidence):" if m["role"] == "rhino" else f"{row['analyst']}:"), m["content"]]
+    return "\n".join(out) + "\n"
+
+
+def attach(case, row, actor):
+    """Copy a question into a case: the talk as a hashed statement, the suspected causes as things to prove. Never as findings."""
+    cid, key = case["id"], f"ASK-{row['id']}"
+    messages = db.rows("SELECT * FROM messages WHERE case_id=? ORDER BY id", key)
+    # .md files are stored and hashed but not searched, so a person's words cannot set off a detection
+    ev = ingest.add(cid, f"ask-rhino-question-{row['id']}.md", transcript(row, messages).encode("utf-8", "replace"), f"Ask Rhino question {row['id']}, typed by {row['analyst']}", actor)
+    db.run("UPDATE evidence SET kind=?, note=? WHERE case_id=? AND id=?", STATEMENT, "What a person told Rhino, with his replies. Not proof, and not searched by the detections.", cid, ev)
+    r = db.case(cid)["review"]
+    said = "\n".join([row["question"]] + [m["content"] for m in messages if m["role"] == "analyst"])
+    statements = [s for s in r.get("statements", []) if s["ask"] != row["id"]] + [{"ask": row["id"], "evidence": ev, "who": row["analyst"], "said": said[:6000]}]
+    causes = json.loads(row["answer"])["causes"] if row["answer"] else []
+    new = [f"{c['cause'].rstrip('.')}. How to check: {c['it_check'] or 'not given'}" for c in causes]
+    r.update(statements=statements, to_check=list(dict.fromkeys(r.get("to_check", []) + new))[:20])
+    db.run("UPDATE cases SET review=? WHERE id=?", json.dumps(r), cid)
+    return ev
 
 
 def view(row):

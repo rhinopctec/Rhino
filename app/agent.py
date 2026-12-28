@@ -124,6 +124,12 @@ def search_events(cid, a, limit=25):
     return total, db.rows(f"SELECT * FROM events WHERE {sql} ORDER BY time IS NULL, time, id LIMIT ?", *args, limit)
 
 
+def proof(cid, refs):
+    """Drop references to statements. What a person says is a lead, not proof."""
+    said = {e["id"] for e in db.rows("SELECT id FROM evidence WHERE case_id=? AND kind=?", cid, ask.STATEMENT)}
+    return [r for r in refs if r not in said]
+
+
 def use_tool(case, name, a):
     cid = case["id"]
     if not isinstance(a, dict):
@@ -147,6 +153,8 @@ def use_tool(case, name, a):
         refs = known_refs(cid, REF.findall(str(a.get("evidence") or "")))
         if not refs:
             return "Not saved. Give at least one evidence id that exists in this case. Use search_events to find one."
+        if not proof(cid, refs):
+            return "Not saved. A person's statement alone does not prove this. Find an event or file that shows it, or report it as not confirmed."
         if name == "add_timeline":
             when = ingest.parse_time(a.get("time"))
             if not when:
@@ -285,6 +293,11 @@ def brief(case):
     out += [f"{f['id']} {f['severity']}: {f['title']}. {f['detail'][:420]} Evidence: {f['refs'][:90]}" for f in fs[:16]] or ["none"]
     if len(fs) > 16:
         out.append(f"and {len(fs) - 16} lesser findings")
+    r = case["review"]
+    if r.get("statements"):
+        out += ["", "STATEMENTS BY PEOPLE. These are leads, not proof:"] + [f"{s['evidence']} {s['who']} said: {s['said'][:1200]}" for s in r["statements"][:4]]
+    if r.get("to_check"):
+        out += ["", "SUSPECTED CAUSES, NOT PROVEN. Prove or rule out each one:"] + [f"- {c[:300]}" for c in r["to_check"][:8]]
     marks = db.rows("SELECT * FROM timeline WHERE case_id=? ORDER BY time LIMIT 25", cid)
     if marks:
         out += ["", "TIMELINE:"] + [f"{m['time']} {m['event'][:200]} ({m['refs'][:40]})" for m in marks]
@@ -487,7 +500,7 @@ Investigate this case with your tools. Questions to answer:
 Analyst guide for this type of incident:
 {knowledge.lesson(case["type"])}
 
-Work like this: check the worst findings by reading their events, follow the same user, device and address before and after, look for the first sign of the attacker and for what they did next: spread, ways to come back, data leaving. Look for a harmless explanation too, and say if one fits. Save key moments with add_timeline and new conclusions with add_finding. Then write your conclusion in up to 250 words: what happened in order, how it started, what was reached, what is confirmed, what is likely, and what is still not known. Cite ids."""}], STEPS)
+Work like this: check the worst findings by reading their events, follow the same user, device and address before and after, look for the first sign of the attacker and for what they did next: spread, ways to come back, data leaving. Look for a harmless explanation too, and say if one fits. Save key moments with add_timeline and new conclusions with add_finding. Then write your conclusion in up to 250 words: what happened in order, how it started, what was reached, what is confirmed, what is likely, and what is still not known. Cite ids. If the case lists suspected causes, say for each if the evidence proves it, rules it out or does not show it."""}], STEPS)
     save_review(cid, narrative=checked(cid, answer))
     job.say("Investigation finished")
 

@@ -186,6 +186,18 @@ def ask_stop(r, aid):
     return stop_job(f"ASK-{need_ask(r, aid)['id']}")
 
 
+@route("POST", ASK + "/case")
+def ask_to_case(r, aid):
+    row, cid = need_ask(r, aid), str(r.json().get("case"))
+    c = need_case(cid)
+    if c["status"] == "Closed":
+        raise Problem(400, "That case is closed. Reopen it first")
+    for key, text in ((cid, "Rhino is working on that case. Try again when he is done"), (f"ASK-{row['id']}", "Rhino is still answering this question. Try again when he is done")):
+        if db.row("SELECT 1 FROM jobs WHERE case_id=? AND status IN ('queued','running')", key):
+            raise Problem(400, text)
+    return {"id": cid, "evidence": ask.attach(c, row, analyst(r))}
+
+
 @route("DELETE", ASK)
 def drop_ask(r, aid):
     key = f"ASK-{need_ask(r, aid)['id']}"
@@ -274,6 +286,9 @@ def edit_case(r, cid):
     if texts:
         agent.save_review(cid, **{k: need_text(b, k, 20000, False) for k in texts})
         changes.append(", ".join(texts).replace("_", " ") + " edited")
+    if "drop_check" in b:
+        agent.save_review(cid, to_check=[x for x in c["review"].get("to_check", []) if x != b["drop_check"]])
+        changes.append("suspected cause settled: " + need_text(b, "drop_check", 2000)[:200])
     agent.save_review(cid, manual=sorted(manual))
     db.note(cid, analyst(r), "Case updated: " + ", ".join(changes))
     return {}

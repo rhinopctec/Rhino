@@ -171,7 +171,8 @@ function drawAsk(s, redraw) {
   const scroll = window.scrollY;
   const answered = s.messages.length && s.messages.at(-1).role === 'analyst';
   page(h('div.row.between', null, h('button', { onclick: showHome }, 'Ask something else'), analyst && h('div.row', null,
-      h('button', { onclick: () => newCase({ title: s.question.split('\n')[0].slice(0, 120), description: s.question }) }, 'Open a case from this'),
+      h('button', { disabled: busy, onclick: () => newCase({ title: s.question.split('\n')[0].slice(0, 120), description: s.question, ask: s.id }) }, 'Open a case from this'),
+      h('button', { disabled: busy, onclick: () => addToCase(s.id) }, 'Add to a case'),
       h('button', { disabled: busy, onclick: attempt(async () => { if (confirm('Delete this question and its answers?')) { await api('DELETE', 'asks/' + s.id); showHome(); } }) }, 'Delete'))),
     s.emergency.length > 0 && h('section.panel.stop', { role: 'alert' }, h('h2', null, 'Do this first'), s.emergency.map(t => h('p', null, t))),
     h('section.panel', null, h('h2', null, `You asked (question ${s.id})`), h('div.pre', null, s.question)),
@@ -189,6 +190,15 @@ function drawAsk(s, redraw) {
   window.scrollTo(0, scroll);
 }
 
+const addToCase = attempt(async ask => {
+  await refreshBase();
+  const open = base.cases.filter(c => c.status !== 'Closed');
+  if (!open.length) return toast('There is no open case. Use "Open a case from this".');
+  const d = modal('Add to a case', false, h('p.small.soft', null, 'The conversation is saved as a statement. Suspected causes become questions to prove or rule out. Check that the case belongs to the right organization.'),
+    form([h('label', null, 'Case', h('select', { name: 'case' }, options(open.map(c => [c.id, `${c.id}, ${c.org}: ${c.title}`]))))],
+      'Add', async v => { await api('POST', `asks/${ask}/case`, v); d.close(); tab = 'overview'; showCase(v.case); }));
+});
+
 function newCase(from) {
   from = from && from.title ? from : {};
   if (!base.orgs.length) return newOrg(() => newCase(from));
@@ -197,7 +207,7 @@ function newCase(from) {
     h('label', null, 'Title', h('input', { name: 'title', required: true, maxlength: 200, value: from.title || '', placeholder: 'Suspicious sign-ins for the finance mailbox' })),
     h('label', null, 'What was reported', h('textarea', { name: 'description', maxlength: 8000, value: from.description || '', placeholder: 'Who noticed it, when, and what they saw' })),
     h('label', null, 'Type', h('select', { name: 'type' }, options([['', 'Let Rhino decide'], ...Object.entries(base.types)])))],
-  'Open case', async v => { const r = await api('POST', 'cases', { ...v, org: Number(v.org) }); d.close(); tab = 'evidence'; showCase(r.id); }));
+  'Open case', async v => { const r = await api('POST', 'cases', { ...v, org: Number(v.org) }); d.close(); tab = 'evidence'; if (from.ask) { try { await api('POST', `asks/${from.ask}/case`, { case: r.id }); tab = 'overview'; } catch (e) { toast(`The case is open, but the conversation was not added. ${e.message}`); } } showCase(r.id); }));
 }
 
 // ---- organizations ----
@@ -320,6 +330,9 @@ const TABS = {
       part('Reason for the verdict', 'verdict_reason', r.verdict_reason, r.verdict ? base.verdicts[r.verdict] : 'Set the verdict above, then write the facts that prove it. A case needs a verdict before it can be closed.'),
       h('section.panel', null, h('h2', null, `Field guide: ${base.types[c.type]}`), h('ul', null, [['Check first', g.check], ['Signs it is real', g.real], ['First move', g.move]].map(([a, b]) => h('li', null, h('b', null, a + ': '), b)))),
       c.description && h('section.panel', null, h('h2', null, 'What was reported'), h('div.pre', null, c.description)),
+      (r.statements || []).map(x => h('section.panel', null, h('h2', null, `What ${x.who} told Rhino`), h('p.small.soft', null, `A statement, not proof. The whole conversation is ${x.evidence} on the Evidence tab.`), h('div.pre', null, x.said))),
+      r.to_check && r.to_check.length > 0 && h('section.panel', null, h('h2', null, 'Suspected causes to prove or rule out'), h('p.small.soft', null, 'These are Rhino\'s opinions from the conversation. Remove each one when the evidence settles it.'),
+        h('ul', null, r.to_check.map(x => h('li.wrap', null, x, ' ', h('button.link', { onclick: attempt(async () => { await api('PATCH', 'cases/' + caseId, { drop_check: x }); await load(true); }) }, 'Settled'))))),
       part('What happened', 'narrative', r.narrative, 'Run Investigate and Rhino will write this.'),
       r.questions && r.questions.length && h('section.panel', null, h('h2', null, 'Questions to answer'), h('ul', null, r.questions.map(q => h('li', null, q)))),
       h('section.panel', null, h('h2', null, 'Timeline (UTC)'), table(['Time', 'Event', 'Evidence'], state.timeline.map(t => h('tr', null, h('td.fit.small', null, time(t.time)), h('td.wrap', null, t.event), h('td', null, refs(t.refs)))), 'Nothing on the timeline yet.')),

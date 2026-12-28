@@ -218,6 +218,9 @@ def incident_report(d, c, f, r):
     d.text(verdict(r))
     d.h("What was reported")
     d.text(c["description"] or "No description was entered.")
+    for s in r.get("statements", []):
+        d.p(f"Statement by {s['who']} ({s['evidence']}). Not verified:", bold=True)
+        d.text(s["said"])
     d.h("What happened")
     d.text(r.get("narrative"))
     d.h("Timeline (UTC)")
@@ -235,6 +238,9 @@ def incident_report(d, c, f, r):
     action_table(d, f["actions"])
     d.h("Not yet known")
     d.bullets(r.get("open_questions") or r.get("questions"))
+    if r.get("to_check"):
+        d.p("Suspected causes that are still open:")
+        d.bullets(r["to_check"])
     d.h("Evidence")
     d.table(["ID", "File", "SHA-256"], [[e["id"], e["name"], e["sha256"]] for e in f["evidence"]], [1, 3, 5])
 

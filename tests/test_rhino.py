@@ -403,6 +403,41 @@ class Web(unittest.TestCase):
         go(boss, "DELETE", f"/api/asks/{aid}")
         self.assertEqual(self.call("GET", f"/api/asks/{aid}", cookie=boss)[0].status, 404)
 
+    def test_question_feeds_a_case_as_a_statement(self):
+        ck, helper = self.login(), self.login("only-for-asking")
+        go = lambda m, p, b=None: json.loads(self.call(m, p, b, ck)[1])
+        aid = json.loads(self.call("POST", "/api/asks", {"question": "All my files have been encrypted and vssadmin was on screen"}, helper, X_Analyst="Sam")[1])["id"]
+        wait(f"ASK-{aid}")
+        cid = db.new_case(org("statement"), "t", "", "a")
+        self.assertEqual(self.call("POST", f"/api/asks/{aid}/case", {"case": cid}, helper)[0].status, 403)
+        self.assertEqual(self.call("POST", f"/api/asks/{aid}/case", {"case": "IR-2020-001"}, ck)[0].status, 404)
+        ev = go("POST", f"/api/asks/{aid}/case", {"case": cid})["evidence"]
+        self.assertIn("already in the case", go("POST", f"/api/asks/{aid}/case", {"case": cid})["error"])
+        go("POST", f"/api/asks/{aid}/chat", {"message": "It started at nine"})
+        wait(f"ASK-{aid}")
+        go("POST", f"/api/asks/{aid}/case", {"case": cid})
+        s = go("GET", f"/api/cases/{cid}")
+        r = s["case"]["review"]
+        self.assertEqual((len(s["evidence"]), len(r["statements"]), len(r["to_check"]), s["events"]), (2, 1, 2, 0))
+        self.assertIn("It started at nine", r["statements"][0]["said"])
+        self.assertNotIn("old password", r["statements"][0]["said"])
+        # Words alone set off no detection, and cannot back a finding or a timeline entry
+        hunts.hunt_evidence(cid)
+        case = db.case(cid)
+        for name, a in (("add_finding", {"title": "Ransomware", "severity": "Critical", "detail": "x"}), ("add_timeline", {"time": "2026-12-14T09:00:00Z", "event": "x"})):
+            self.assertIn("statement alone", agent.use_tool(case, name, {**a, "evidence": ev}))
+        self.assertEqual((db.rows("SELECT * FROM findings WHERE case_id=?", cid), docs.timeline(cid)), ([], []))
+        self.assertIn("Sam said: All my files", agent.brief(case))
+        docs.create(cid, "incident_report")
+        text = "\n".join(p.text for p in Document(next((db.case_dir(cid) / "documents").glob("*Report*"))).paragraphs)
+        self.assertIn("Statement by Sam", text)
+        self.assertIn("still open", text)
+        go("PATCH", f"/api/cases/{cid}", {"drop_check": r["to_check"][0]})
+        self.assertEqual(go("GET", f"/api/cases/{cid}")["case"]["review"]["to_check"], r["to_check"][1:])
+        self.assertTrue(go("POST", f"/api/cases/{cid}/verify", {})["ok"])
+        db.run("UPDATE cases SET status='Closed' WHERE id=?", cid)
+        self.assertIn("closed", go("POST", f"/api/asks/{aid}/case", {"case": cid})["error"])
+
     def test_ask_password_can_be_off(self):
         with mock.patch.dict(os.environ, RHINO_ASK_PASSWORD=""):
             self.assertEqual(self.call("POST", "/api/login", {"password": ""}, X_Real_IP="6.6.6.6")[0].status, 401)

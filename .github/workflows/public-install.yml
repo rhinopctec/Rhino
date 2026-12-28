@@ -1,0 +1,15 @@
+name: Public install command
+# Runs the exact command from the README on a clean server
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          curl -fsSL https://raw.githubusercontent.com/rhinopctec/Rhino/main/install.sh | bash | sed 's/^Password:.*/Password: hidden/'
+          host=$(sed -n 's/^SITE_HOST=//p' ~/docker/rhino/.env)
+          curl -fsSk "https://$host:8447/healthz"
+          curl -fsSk "https://$host:8447/" | grep -q '<title>Rhino</title>'

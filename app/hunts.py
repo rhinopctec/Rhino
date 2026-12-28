@@ -207,7 +207,8 @@ def _logons(cid, events):
         ok = [e for e in good if e["user"].lower() == user and e["time"] and no[0]["time"] and e["time"] >= no[0]["time"]]
         add_finding(cid, f"mfa:{user}", "Critical" if ok else "High",
                     f"Repeated MFA prompts refused for {user}" + (", then a sign-in succeeded" if ok else ""),
-                    describe(no) + (f" Later success: {describe(ok)}" if ok else ""), "T1621", refs_of(no[:6] + ok[:6]))
+                    "Someone who had the password triggered these prompts. The account owner, not the attacker, refused or ignored them. "
+                    + describe(no) + (f" Later success: {describe(ok)} The owner may have approved a prompt by then, so ask them." if ok else ""), "T1621", refs_of(no[:6] + ok[:6]))
         n += 1
 
     per_user = defaultdict(list)

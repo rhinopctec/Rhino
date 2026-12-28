@@ -8,7 +8,7 @@ import re
 import threading
 from collections import Counter
 
-from . import ask, brain, connectors, db, docs, hunts, ingest, knowledge, playbooks
+from . import ask, brain, connectors, db, docs, hunts, ingest, knowledge, news, playbooks
 
 SEVERITIES = ["Low", "Medium", "High", "Critical"]
 STEPS = 14
@@ -124,6 +124,11 @@ def search_events(cid, a, limit=25):
     return total, db.rows(f"SELECT * FROM events WHERE {sql} ORDER BY time IS NULL, time, id LIMIT ?", *args, limit)
 
 
+# Only for questions from an analyst. An investigation must rest on the case's own evidence
+NEWS_TOOL = {"type": "function", "function": {"name": "search_news", "description": "Search recent security news headlines, for example a product or threat name. Background only, never evidence.",
+             "parameters": {"type": "object", "properties": {"words": {"type": "string", "description": "One to three words"}}, "required": ["words"]}}}
+
+
 def proof(cid, refs):
     """Drop references to statements. What a person says is a lead, not proof."""
     said = {e["id"] for e in db.rows("SELECT id FROM evidence WHERE case_id=? AND kind=?", cid, ask.STATEMENT)}
@@ -134,6 +139,8 @@ def use_tool(case, name, a):
     cid = case["id"]
     if not isinstance(a, dict):
         raise ValueError("Arguments must be named values")
+    if name == "search_news":
+        return news.search(a.get("words") or "")
     if name == "search_events":
         total, found = search_events(cid, a)
         if not total:
@@ -437,9 +444,9 @@ def hunt(job, case):
                 job.say(f"{i['value'][:100]}: {e}")
 
 
-def loop(job, case, messages, steps):
+def loop(job, case, messages, steps, extra=()):
     """Let the model use tools until it answers in words."""
-    tools = tools_for(case)
+    tools = tools_for(case) + list(extra)
     last = None
     for step in range(steps):
         job.check()
@@ -548,7 +555,7 @@ def chat(job, case):
                 {"role": "assistant", "content": "Understood. I have the case in front of me."}]
     messages += [{"role": "assistant" if m["role"] == "rhino" else "user", "content": m["content"][:1500]} for m in past]
     try:
-        answer = checked(cid, loop(job, case, messages, 8))
+        answer = checked(cid, loop(job, case, messages, 8, [NEWS_TOOL] if news.enabled() else []))
     except brain.BrainError as e:
         answer = f"I can't answer right now. {e}"
     db.run("INSERT INTO messages(case_id,time,role,content) VALUES(?,?,'rhino',?)", cid, db.now(), answer)

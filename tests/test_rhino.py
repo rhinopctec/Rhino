@@ -25,7 +25,7 @@ os.environ.update(RHINO_DATA=TMP.name, RHINO_SECRET="s" * 40, RHINO_PASSWORD="co
 from docx import Document  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
-from app import agent, ask, connectors, everyday, db, docs, hunts, ingest, knowledge, playbooks, security, server  # noqa: E402
+from app import agent, ask, connectors, everyday, db, docs, hunts, ingest, knowledge, news, playbooks, security, server  # noqa: E402
 
 db.init()
 agent.run_workers()
@@ -137,6 +137,66 @@ class Runbooks(unittest.TestCase):
             self.assertNotIn("calc", text)
             self.assertNotRegex(text, r"\{(user|host|ip)\}")
         self.assertIn("dana@example.com", json.dumps(playbooks.steps("bec", {"user": "dana@example.com"})))
+
+
+FEED = """<?xml version="1.0" encoding="utf-8"?><rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>x</title>%s</channel></rss>"""
+
+
+def story(title, link="https://www.bleepingcomputer.com/news/security/a/", topic="Security", author="A Writer", date="Mon, 28 Dec 2026 16:37:41 -0500", text="Hackers are exploiting a flaw. [...]"):
+    return f"<item><title>{title}</title><link>{link}</link><pubDate>{date}</pubDate><dc:creator>{author}</dc:creator><category><![CDATA[{topic}]]></category><description><![CDATA[{text}]]></description></item>"
+
+
+class News(unittest.TestCase):
+    def setUp(self):
+        db.run("DELETE FROM news")
+        news.state.update(checked="", error="")
+        news._seen.clear()
+
+    def read(self, *stories):
+        return news.parse((FEED % "".join(stories)).encode())
+
+    def test_only_safe_security_stories_are_kept(self):
+        got = self.read(story("Good &amp; new"), story("Deal", topic="Deals"), story("Ad", author="Sponsored by X"), story("Script", link="javascript:alert(1)"),
+                        story("Elsewhere", link="https://www.bleepingcomputer.com.evil.example/a"), story("No date", date="soon"))
+        self.assertEqual(got, [("https://www.bleepingcomputer.com/news/security/a/", "Good & new", "Hackers are exploiting a flaw.", "2026-12-28T21:37:41Z")])
+        self.assertEqual(self.read(story("t", text="<img src=x onerror=1>&lt;b&gt;Hi"))[0][2], "Hi")
+        for bad in (b"<!DOCTYPE x><rss/>", b"not xml"):
+            self.assertRaises(news.NewsError, news.parse, bad)
+
+    def test_update_keeps_old_news_when_the_site_is_down(self):
+        with mock.patch.object(news, "fetch", return_value=(FEED % story("First")).encode()):
+            self.assertTrue(news.update())
+            self.assertTrue(news.update())
+        with mock.patch.object(news, "fetch", side_effect=news.NewsError("Rhino could not reach the site")):
+            self.assertFalse(news.update())
+        v = news.view()
+        self.assertEqual(([i["title"] for i in v["items"]], v["error"]), (["First"], "Rhino could not reach the site"))
+        self.assertEqual(v["items"][0]["tags"], ["Under attack", "Vulnerability"])
+        with mock.patch.object(news, "fetch", return_value=None):
+            self.assertTrue(news.update())
+        self.assertEqual(news.view()["error"], "")
+
+    def test_old_news_is_dropped(self):
+        with mock.patch.object(news, "KEEP", 2), mock.patch.object(news, "fetch", return_value=(FEED % "".join(story(f"S{d}", f"https://www.bleepingcomputer.com/{d}/", date=f"{d} Dec 2026 10:00:00 +0000") for d in (10, 12, 11))).encode()):
+            news.update()
+        self.assertEqual([i["title"] for i in news.latest()], ["S12", "S11"])
+
+    def test_rhino_can_look_it_up_but_not_use_it_as_proof(self):
+        with mock.patch.object(news, "fetch", return_value=(FEED % story("HaloPSA zero-day")).encode()):
+            news.update()
+        cid = db.new_case(org("news"), "t", "", "a")
+        case = db.case(cid)
+        self.assertIn("HaloPSA zero-day", agent.use_tool(case, "search_news", {"words": "halopsa"}))
+        self.assertIn("not evidence", agent.use_tool(case, "search_news", {"words": ""}))
+        self.assertIn("proves nothing", agent.use_tool(case, "search_news", {"words": "acme"}))
+        self.assertNotIn("search_news", json.dumps(agent.tools_for(case)))
+        self.assertTrue(agent.use_tool(case, "add_finding", {"title": "x", "severity": "High", "detail": "x", "evidence": "HaloPSA zero-day"}).startswith("Not saved"))
+
+    def test_it_can_be_turned_off(self):
+        with mock.patch.dict(os.environ, RHINO_NEWS="off"), mock.patch.object(news.threading, "Thread") as t:
+            news.start()
+            t.assert_not_called()
+            self.assertEqual(news.view(), {"on": False})
 
 
 class Everyday(unittest.TestCase):

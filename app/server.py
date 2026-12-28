@@ -10,7 +10,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import agent, ask, brain, connectors, db, docs, hunts, ingest, knowledge, playbooks, security
+from . import agent, ask, brain, connectors, db, docs, hunts, ingest, knowledge, news, playbooks, security
 
 STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD = int(os.environ.get("RHINO_MAX_UPLOAD_MB", "300")) * 1024 * 1024
@@ -73,6 +73,11 @@ def home(r):
             "orgs": [public_org(o) for o in db.rows("SELECT * FROM orgs ORDER BY name")], "types": playbooks.TYPES,
             "connectors": connectors.KINDS, "docs": {k: v[0] for k, v in docs.KINDS.items()}, "statuses": STATUSES,
             "search": connectors.SEARCH, "verdicts": knowledge.VERDICTS}
+
+
+@route("GET", "/api/news")
+def get_news(r):
+    return news.view()
 
 
 @route("GET", "/api/brain")
@@ -562,6 +567,7 @@ def main():
         sys.exit(str(e))
     db.init()
     agent.run_workers()
+    news.start()
     address = (os.environ.get("RHINO_BIND", "0.0.0.0"), int(os.environ.get("RHINO_PORT", "8080")))
     server = ThreadingHTTPServer(address, Handler)
     server.daemon_threads = True

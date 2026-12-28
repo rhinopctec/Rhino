@@ -39,6 +39,7 @@ services:
       RHINO_CONTEXT: ${RHINO_CONTEXT:-16384}
       RHINO_THINK: ${RHINO_THINK:-false}
       OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      RHINO_NEWS: ${RHINO_NEWS:-on}
     volumes: ["rhino_data:/data"]
     networks: [front, brain]
     healthcheck:

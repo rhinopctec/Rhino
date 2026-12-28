@@ -59,6 +59,13 @@ Set these per organization. Use accounts that can only read.
 | Elasticsearch | Read-only API key |
 | VirusTotal, AbuseIPDB | API key. Flagged addresses, domains, links and hashes are sent to them |
 
+## Threat news
+The dashboard shows recent security headlines from [BleepingComputer](https://www.bleepingcomputer.com/), with their short summaries and links to the articles. Rhino reads their public news feed once an hour and does not copy the articles.
+
+- Inside a case, you can ask Rhino about the news, such as "Is there recent news about this product?" News is never evidence and cannot back a finding.
+- The server sends no case data to the site. To turn it off, set `RHINO_NEWS=off` in `.env` and run `./rhino.sh up`.
+- The Ask-only sign-in does not see it.
+
 ## How far to trust him
 - Detections, hunts, hashes and records are plain code and work even when the model is down.
 - The model writes the summary, narrative and post mortem. A small local model makes mistakes, so check its claims.

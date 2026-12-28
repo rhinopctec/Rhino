@@ -109,6 +109,25 @@ function page(...kids) {
 // ---- case list ----
 async function refreshBase() { base = await api('GET', 'home'); }
 
+function newsPanel() {
+  const box = h('div');
+  let topic = '', all = false, n = null;
+  const draw = () => {
+    if (!n.on) return box.replaceChildren();
+    const items = n.items.filter(i => !topic || i.tags.includes(topic)), shown = all ? items : items.slice(0, 6);
+    box.replaceChildren(h('div.row.between.newshead', null, h('h1', null, 'Threat news'),
+      h('select', { 'aria-label': 'Topic', onchange: e => { topic = e.target.value; draw(); } }, options([['', 'All topics'], ...n.topics], topic))),
+    h('div.panel', null, n.error && h('p.wrap', null, `${n.error}. ${n.items.length ? 'This is the last news he has. ' : ''}He tries again every 15 minutes.`),
+      shown.length ? h('ul.news', null, shown.map(i => h('li.wrap', null, h('a', { href: i.link, target: '_blank', rel: 'noopener noreferrer' }, i.title),
+        h('div.small.soft', null, [time(i.published).slice(0, 16) + ' UTC', ...i.tags].join(', ')), h('div', null, i.summary))))
+        : !n.error && h('p.soft', null, n.items.length ? 'No recent news on this topic.' : 'Rhino is getting the news. Come back in a minute.'),
+      items.length > 6 && h('button', { onclick: () => { all = !all; draw(); } }, all ? 'Show fewer' : `Show all ${items.length}`),
+      h('p.small.soft.wrap', null, 'Headlines and summaries by ', h('a', { href: n.site, target: '_blank', rel: 'noopener noreferrer' }, n.source), `. ${n.checked ? `Checked ${time(n.checked).slice(0, 16)} UTC. ` : ''}Topics are picked by keyword.`)));
+  };
+  api('GET', 'news').then(r => { n = r; draw(); }).catch(() => box.replaceChildren(h('p.soft', null, 'The news could not be loaded.')));
+  return box;
+}
+
 const showHome = attempt(async () => {
   clearInterval(timer); caseId = null; view = 'home';
   await refreshBase();
@@ -119,7 +138,7 @@ const showHome = attempt(async () => {
     h('td', null, c.busy ? 'Rhino is working' : c.status), h('td', null, c.findings), h('td', null, c.todo), h('td.fit.small', null, time(c.created))));
   page(askBox(), h('div.row.between', null, h('h1', null, 'Cases'), h('button.main', { onclick: newCase }, 'New case')),
     h('div.panel', null, table(['Case', 'Title', 'Type', 'Severity', 'Status', 'Findings', 'Open steps', 'Opened (UTC)'], rows,
-      base.orgs.length ? 'No cases yet. Open one when something looks wrong.' : 'Start by adding an organization. Each case belongs to one, and their data never mixes.')));
+      base.orgs.length ? 'No cases yet. Open one when something looks wrong.' : 'Start by adding an organization. Each case belongs to one, and their data never mixes.')), newsPanel());
 });
 
 // ---- ask Rhino, for anyone ----

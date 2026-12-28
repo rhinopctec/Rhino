@@ -148,6 +148,26 @@ class Emergencies(unittest.TestCase):
         for calm in ("My printer is out of paper", "The computer is slow", "I cannot open a shared folder", "I forgot my password", "How do I set up the authenticator app?"):
             self.assertEqual(ask.emergencies(calm), [], calm)
 
+    def test_a_calming_answer_never_beats_the_red_box(self):
+        # What the real model said on 2026-12-28 to someone being flooded with sign-in prompts
+        bad = dict(opinion="Your phone is probably trying to sign you into an app. This is a common glitch, not an attack. I am about 80% sure it is just a setting issue.", kind="not_security", urgency="Not urgent",
+                   steps=[{"do": "Tap the three dots and select 'Remove' or 'Delete'.", "expect": ""}, {"do": "Take a photo and send it to me.", "expect": ""}, {"do": "Wait 10 minutes.", "expect": "It stops."}],
+                   stop_when="x", causes=[{"cause": "A glitch", "likelihood": "Most likely"}], questions=[])
+        a = ask.tidy(bad)
+        self.assertEqual((a["opinion"], [s["do"] for s in a["steps"]], len(a["for_it"])), ("Your phone is probably trying to sign you into an app.", ["Wait 10 minutes."], 1))
+        q = "My phone keeps asking me to approve a sign-in and I am not signing in anywhere. Should I just press yes?"
+        aid = db.run("INSERT INTO asks(time,analyst,owner,question,answer) VALUES('t','Sam','',?,?)", q, json.dumps(a)).lastrowid
+        row = db.row("SELECT * FROM asks WHERE id=?", aid)
+        v = ask.view(row)
+        self.assertIn("press No", v["emergency"][0])
+        self.assertEqual((v["answer"]["steps"], v["answer"]["urgency"]), ([], "Call someone now"))
+        self.assertIn("could be an attack", v["answer"]["opinion"])
+        self.assertNotIn("glitch, not", ask.transcript(row, []))
+        self.assertIn("press No", ask.hints(q))
+        with mock.patch.object(ask.brain, "chat", return_value={"content": "Relax, this is not an attack. Press yes.", "cut": False}):
+            ask.follow_up(mock.Mock(), row, f"ASK-{aid}")
+        self.assertIn("press No", db.row("SELECT content FROM messages WHERE case_id=?", f"ASK-{aid}")["content"])
+
     def test_serious_problems_are_never_played_down(self):
         a = dict(opinion="x", kind="ransomware", urgency="Not urgent", steps=[{"do": "Turn off your antivirus", "expect": ""}], stop_when="", causes=[{"cause": "c", "likelihood": "?"}], questions=None)
         t = ask.tidy(a)

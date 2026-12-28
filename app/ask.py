@@ -42,13 +42,18 @@ EMERGENCY = [
 # Steps a person without IT training should not be told to do alone
 RISKY = re.compile(r"regedit|\bregistry\b|power ?shell|command (prompt|line)|\bcmd\b|\bsudo\b|terminal window|factory reset|reinstall windows|reset (this|your|the) (pc|computer|laptop)|\bbios\b|"
                    r"(disable|turn off|switch off|uninstall|remove|pause)\b.{0,30}\b(antivirus|anti-virus|defender|firewall|security)|\bformat\b.{0,20}\b(drive|disk)|"
-                   r"delete\b.{0,30}\b(system|windows|log|partition)|event viewer|group policy", re.I)
+                   r"\b(delete|uninstall)\b|\bremove\b.{0,40}\b(app|account|program)|event viewer|group policy", re.I)
+
+# Small models play down attacks and make up percentages, so these sentences never reach the person
+CALMING = re.compile(r"\d ?%|\b(not|isn'?t|unlikely to be|rather than)\b.{0,25}\b(an? )?(attack|hack|hacker|scam|virus|threat)|nothing to worry|\b(completely|perfectly) (safe|normal|harmless)", re.I)
+CANNOT = re.compile(r"\bto me\b|\bshow me\b", re.I)  # Rhino cannot receive pictures or files here
 
 PERSONA = """You are Rhino, a kind and patient helper for computer and security problems. {name} may have no technical background.
 
 Rules:
 - Use everyday words and short sentences. No jargon, abbreviations or event numbers in the plain parts. Never make the person feel at fault.
-- Commit to an opinion, and say how sure you are.
+- Commit to an opinion. Say "probably" or "possibly", never a percentage. Never promise that something is not an attack.
+- Sign-in prompts or codes the person did not start mean someone may have their password. That is never a glitch.
 - You have only what the person typed. You have not looked at their computer. Never claim that you did, and never invent names, phone numbers, links or results.
 - Ordinary faults are common. Do not call it an attack unless the symptoms point there.
 - Steps must be safe and easy to undo, one action each, with what to click or press. No commands, no system settings, no deleting, no turning off security, no resets. Those are for an IT person.
@@ -65,10 +70,28 @@ def emergencies(question):
     return [advice for pattern, advice in EMERGENCY if re.search(pattern, question, re.I | re.S)]
 
 
+def said_by(row):
+    """Everything the person typed, first question and follow-ups."""
+    more = db.rows("SELECT content FROM messages WHERE case_id=? AND role='analyst' ORDER BY id", f"ASK-{row['id']}")
+    return "\n".join([row["question"]] + [m["content"] for m in more])
+
+
+def current(row):
+    """The stored answer, made safe. Where the hand-written advice applies, it replaces the model's opinion and steps."""
+    if not row["answer"]:
+        return None
+    a = json.loads(row["answer"])
+    if emergencies(said_by(row)):
+        a.update(opinion="This could be an attack or a scam. Treat it as one until your IT person says it is not. Do what the red box says now.",
+                 urgency=URGENT[0], steps=[], stop_when="Do not wait for more signs. Call them now.")
+    return a
+
+
 def hints(question):
     """Facts from the built-in guide, so a small model does not have to remember them."""
+    fixed = "".join(f"\nThis advice is correct and already on the person's screen. Never contradict it or play it down: {t}" for t in emergencies(question))
     known = {n: knowledge.EVENTS[n] for n in map(int, re.findall(r"(?<!\d)\d{4}(?!\d)", question)) if n in knowledge.EVENTS}
-    return "".join(f"\nWindows event {n} means: {text}." for n, text in known.items())
+    return fixed + "".join(f"\nWindows event {n} means: {text}." for n, text in known.items())
 
 
 def text_of(a):
@@ -86,11 +109,13 @@ def tidy(a):
         if c["likelihood"] not in LIKELY:
             c["likelihood"] = "Possible"
     causes.sort(key=lambda c: LIKELY.index(c["likelihood"]))
-    safe = [s for s in steps if not RISKY.search(s["do"])]
+    steps = [s for s in steps if not CANNOT.search(s["do"])]
+    safe = [s for s in steps if not RISKY.search(s["do"] + " " + s["expect"])]
+    calm = " ".join(x for x in re.split(r"(?<=[.!?])\s+", one(a["opinion"])) if not CALMING.search(x))
     kind = a["kind"] if a["kind"] in playbooks.TYPES else NOT_SECURITY
     if not one(a["opinion"]) or not causes:
         raise brain.BrainError("Rhino could not work out an answer. Add more detail and ask again.")
-    return {"opinion": one(a["opinion"]), "kind": kind, "urgency": URGENT[0] if kind in SERIOUS or a["urgency"] not in URGENT else a["urgency"],
+    return {"opinion": calm or "I am not sure what is causing this. Try the steps below, and call your IT person if they do not help.", "kind": kind, "urgency": URGENT[0] if kind in SERIOUS or a["urgency"] not in URGENT else a["urgency"],
             "steps": safe[:7], "for_it": [s["do"] for s in steps if s not in safe][:7], "stop_when": one(a["stop_when"]), "causes": causes[:5],
             "questions": [one(q, 300) for q in a["questions"] if one(q)][:3] if isinstance(a["questions"], list) else []}
 
@@ -107,16 +132,16 @@ Help this person.
 - urgency: how soon a person must deal with it.
 - steps: 2 to 6 things the person can safely do, in order. do = one action in plain words. expect = what they should see, and what to do next if it did not help.
 - stop_when: the plain signs that mean stop and call the IT person.
-- causes: 1 to 4 possible causes, most likely first. cause and why in plain words. it_check and it_fix are for an IT professional: exact logs, menus or commands to confirm it, and the full fix. Warn there if a fix deletes data, causes downtime or destroys evidence.
+- causes: 1 to 4 possible causes, most likely first. cause and why in plain words. Never leave it_check or it_fix empty. They are for an IT professional. it_check = the exact log, menu or command that confirms this cause. it_fix = the full fix. Warn there if a fix deletes data, causes downtime or destroys evidence.
 - questions: up to 3 simple questions the person could answer that would help you."""}], SCHEMA, job.stopped, 3000))
     db.run("UPDATE asks SET answer=? WHERE id=?", json.dumps(a), row["id"])
 
 
 def follow_up(job, row, key):
     past = db.rows("SELECT role,content FROM messages WHERE case_id=? ORDER BY id DESC LIMIT 9", key)[::-1]
-    talk = [system(row), {"role": "user", "content": row["question"] + hints(row["question"])}]
+    talk = [system(row), {"role": "user", "content": row["question"] + hints(said_by(row))}]
     if row["answer"]:
-        talk.append({"role": "assistant", "content": text_of(json.loads(row["answer"]))})
+        talk.append({"role": "assistant", "content": text_of(current(row))})
     talk += [{"role": "assistant" if m["role"] == "rhino" else "user", "content": m["content"][:3000]} for m in past]
     job.say("Rhino is thinking")
     try:
@@ -126,6 +151,9 @@ def follow_up(job, row, key):
             text += "\n\n[This answer was cut short.]"
     except brain.BrainError as e:
         text = f"I can't answer right now. Please ask a person for help if this is urgent. ({e})"
+    urgent = emergencies(said_by(row))
+    if urgent and CALMING.search(text):  # a reply that plays it down is worse than no reply
+        text = "I can't rule out an attack, so please do this: " + " ".join(urgent)
     if RISKY.search(text):
         text += "\n\nPart of this is a job for your IT person. Show them this page before you try it."
     db.run("INSERT INTO messages(case_id,time,role,content) VALUES(?,?,'rhino',?)", key, db.now(), text)
@@ -143,7 +171,7 @@ STATEMENT = "Statement"
 def transcript(row, messages):
     out = [f"Ask Rhino, question {row['id']}", f"Typed by: {row['analyst']}", "", f"[{row['time']}] {row['analyst']}:", row["question"]]
     if row["answer"]:
-        out += ["", "Rhino (AI opinion, not evidence):", text_of(json.loads(row["answer"]))]
+        out += ["", "Rhino (AI opinion, not evidence):", text_of(current(row))]
     for m in messages:
         out += ["", f"[{m['time']}] " + ("Rhino (AI opinion, not evidence):" if m["role"] == "rhino" else f"{row['analyst']}:"), m["content"]]
     return "\n".join(out) + "\n"
@@ -167,10 +195,6 @@ def attach(case, row, actor):
 
 
 def view(row):
-    a = json.loads(row["answer"]) if row["answer"] else None
-    said = " ".join(m["content"] for m in db.rows("SELECT content FROM messages WHERE case_id=? AND role='analyst'", f"ASK-{row['id']}"))
-    emergency = emergencies(row["question"] + "\n" + said)
-    if a and emergency:  # the answer must not sound calmer than the box above it
-        a["urgency"] = URGENT[0]
+    a, emergency = current(row), emergencies(said_by(row))
     return {"id": row["id"], "time": row["time"], "question": row["question"], "answer": a, "emergency": emergency,
             "type": playbooks.TYPES[a["kind"]] if a and a["kind"] != NOT_SECURITY else ""}

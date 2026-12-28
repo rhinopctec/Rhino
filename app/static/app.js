@@ -181,11 +181,11 @@ function drawAsk(s, redraw) {
     a && h('section.panel', null, h('h2', null, 'What Rhino thinks'), h('p.pre', null, a.opinion), h(a.urgency === 'Call someone now' ? 'p.sev.Critical' : 'p.sev', null, a.urgency)),
     a && a.steps.length > 0 && h('section.panel', null, h('h2', null, 'What to do, in this order'), h('ol.steps', null, a.steps.map(x => h('li.wrap', null, h('b', null, x.do), x.expect && h('div.soft', null, x.expect))))),
     a && h('section.panel', null, h('h2', null, 'Stop and call your IT person if'), h('p.pre', null, a.stop_when || 'You are not sure about a step.'), h('p.small.soft', null, `Tell them it is question ${s.id} in Rhino.`)),
-    a && h('section.panel', null, h('h2', null, 'What could be causing it'), h('ul', null, a.causes.map(c => h('li.wrap', null, h('b', null, c.cause), ` (${c.likelihood.toLowerCase()}). `, c.why)))),
+    a && !s.emergency.length && h('section.panel', null, h('h2', null, 'What could be causing it'), h('ul', null, a.causes.map(c => h('li.wrap', null, h('b', null, c.cause), ` (${c.likelihood.toLowerCase()}). `, c.why)))),
     a && h('section.panel', null, h('h2', null, 'Talk to Rhino about it'), a.questions.length > 0 && [h('p', null, 'It would help him to know:'), h('ul', null, a.questions.map(q => h('li.wrap', null, q)))],
       h('div.chat', null, s.messages.map(m => h('div.msg.' + m.role, null, m.role === 'rhino' && h('img', { src: '/rhino.jpg', alt: 'Rhino' }), h('div.pre', null, m.content))), busy && answered && h('div.msg.rhino', { role: 'status' }, h('img', { src: '/rhino.jpg', alt: '' }), h('div.row', null, h('span.soft', null, 'Rhino is thinking'), h('button', { onclick: go('stop') }, 'Stop')))), chat),
     a && h('details.panel', null, h('summary', null, 'Details for an IT person'), s.type && line('Closest incident type', s.type), a.for_it.length > 0 && line('Steps left to IT', a.for_it.join('\n')),
-      a.causes.map(c => h('div.cause', null, h('h3.wrap', null, c.cause), line('Check', c.it_check), line('Fix', c.it_fix)))),
+      a.causes.map(c => h('div.cause', null, h('h3.wrap', null, `${c.cause} (Rhino's guess)`), line('Check', c.it_check || 'Rhino gave no check for this one.'), line('Fix', c.it_fix || 'Rhino gave no fix for this one.')))),
     h('p.small.soft.panel', null, 'Rhino is an AI. He knows only what you typed, has not looked at your computer, and can be wrong.'));
   window.scrollTo(0, scroll);
 }

@@ -173,7 +173,10 @@ def get_ask(r, aid):
 
 @route("POST", ASK + "/again")
 def ask_again(r, aid):
-    return {"job": agent.start(f"ASK-{need_ask(r, aid)['id']}", "ask")}
+    """Ask the model, also when a written guide answered first."""
+    row = need_ask(r, aid)
+    job = agent.start(f"ASK-{row['id']}", "ask", {"own": True})
+    return {"job": job}
 
 
 @route("POST", ASK + "/chat")

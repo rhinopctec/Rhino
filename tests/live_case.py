@@ -38,7 +38,8 @@ call("POST", "/api/login", {"password": os.environ["RHINO_PASSWORD"]})
 print("Model:", call("GET", "/api/brain").decode())
 asked = []
 for q in ("My phone keeps asking me to approve a sign-in and I am not signing in anywhere. It started this morning. Should I just press yes?",
-          "My work email stopped on my phone after I changed my password yesterday. It still works on my computer."):
+          "My work email stopped on my phone after I changed my password yesterday. It still works on my computer.",
+          "The sound on my laptop stopped working during a video call this morning. The other people could still hear me."):
     start = time.time()
     aid = json.loads(call("POST", "/api/asks", {"question": q}))["id"]
     while (a := json.loads(call("GET", f"/api/asks/{aid}")))["job"]["status"] in ("queued", "running"):
@@ -63,5 +64,5 @@ print("\nCHAT\n" + s2["messages"][-1]["content"])
 out = Path("live-output")
 out.mkdir(exist_ok=True)
 (out / "case.zip").write_bytes(call("GET", f"/api/cases/{cid}/export"))
-ok = all(asked) and "could be an attack" in asked[0]["opinion"] and not asked[0]["steps"] and s["job"]["status"] == "done" and c["severity"] == "Critical" and c["type"] in ("bec", "account") and len(s["documents"]) == 12 and "203.0.113.50" in s2["messages"][-1]["content"]
+ok = all(asked) and asked[1].get("guide") == "mail_password" and not asked[2].get("guide") and "could be an attack" in asked[0]["opinion"] and not asked[0]["steps"] and s["job"]["status"] == "done" and c["severity"] == "Critical" and c["type"] in ("bec", "account") and len(s["documents"]) == 12 and "203.0.113.50" in s2["messages"][-1]["content"]
 sys.exit(0 if ok else "The live case did not meet the checks")

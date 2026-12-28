@@ -25,7 +25,7 @@ os.environ.update(RHINO_DATA=TMP.name, RHINO_SECRET="s" * 40, RHINO_PASSWORD="co
 from docx import Document  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
-from app import agent, ask, connectors, db, docs, hunts, ingest, knowledge, playbooks, security, server  # noqa: E402
+from app import agent, ask, connectors, everyday, db, docs, hunts, ingest, knowledge, playbooks, security, server  # noqa: E402
 
 db.init()
 agent.run_workers()
@@ -137,6 +137,56 @@ class Runbooks(unittest.TestCase):
             self.assertNotIn("calc", text)
             self.assertNotRegex(text, r"\{(user|host|ip)\}")
         self.assertIn("dana@example.com", json.dumps(playbooks.steps("bec", {"user": "dana@example.com"})))
+
+
+class Everyday(unittest.TestCase):
+    def test_many_ways_to_say_it(self):
+        for key, lines in {
+            "mail_password": ["My work email stopped on my phone after I changed my password yesterday. It still works on my computer.", "outlook wont sync since password reset", "My email stopped after I changed my password.", "I got a new password and now I can't get my mail"],
+            "locked": ["I forgot my password", "I am locked out of my account.", "It says my password is wrong", "I typed my password and it says it is incorrect", "I can\u2019t log in", "My account is locked", "cannot sign in to my computer this morning"],
+            "slow": ["My computer is very slow.", "laptop keeps freezing", "Everything is slow today", "my pc takes forever to start"],
+            "internet": ["The internet is not working.", "wifi keeps dropping", "No internet at home", "Web pages won't load", "The internet is slow", "wi-fi password not working"],
+            "printer": ["My printer is not working", "I can't print", "printer is out of paper", "The printer is offline", "printer is slow"],
+            "shared": ["I cannot open a shared folder that worked yesterday.", "Can't access the network drive", "S: drive is missing"],
+            "suspicious": ["I got a strange email.", "Is this email real? I am not sure", "I clicked a link in an email and now I am worried.", "I opened an attachment", "weird text from my bank"],
+            "popup": ["A pop-up says my computer has a virus", "There is a virus warning on my screen that won't close"]}.items():
+            for said in lines:
+                self.assertEqual((everyday.find(said) or {}).get("key"), key, said)
+                self.assertEqual(ask.emergencies(said), [], said)
+        for other in ("The sound on my laptop stopped during a call", "How do I add a signature to my emails?", "My monitor is black", "My computer is slow since I downloaded a program", "slow computer " * 90):
+            self.assertIsNone(everyday.find(other), other[:60])
+
+    def test_emergencies_still_win(self):
+        for said in ("My computer is slow and files are encrypted", "I got a strange email and typed my password on the page", "A pop-up said call Microsoft support and I let him into my computer", "The internet is slow and the mouse moves by itself",
+                     "I told him my new password", "I entered my new password on a website from a link"):
+            self.assertTrue(ask.emergencies(said), said)
+        self.assertEqual(ask.emergencies("My email stopped after I changed my password.\nI entered my new password in the mail app and it still does not work"), [])
+
+    def test_red_box_on_real_trouble_only(self):
+        for said in ("Someone called saying they're from Microsoft support", "There's a message on my screen saying to pay bitcoin", "Our bank details were changed by a vendor email", "I lost my laptop on the train",
+                     "I got a call from someone asking for a code", "I sent an email to the wrong person with client information", "I think I've been hacked", "An email says someone signed in to my account from Russia",
+                     "My antivirus says it found a threat", "I entered my credit card on a site that looks fake", "somebody stole my work phone", "my phone was stolen last night", "The IT guy called and wanted my password",
+                     "I plugged in a USB stick I found in the parking lot", "My email is sending messages I didn't write", "A customer says they got a weird email from me", "Supplier sent an updated bank account for the invoice", "I shared a spreadsheet with the wrong client",
+                     "A lady from my bank called and asked for my PIN", "Payroll emailed me asking to change my direct deposit", "I got a text with a code I didn't request", "Files on the server have a weird ending and won't open",
+                     "Someone is using my account", "The ceo texted me from a new number needing a favor", "I paid the wrong vendor", "My webcam light is on and I'm not using it"):
+            self.assertTrue(ask.emergencies(said), said)
+        for said in ("I left my badge at home", "I need to call support, what is the phone number?", "I called support and nobody answered", "My phone is lost its connection to wifi", "I can't find my file on the computer", "I lost internet on my laptop",
+                     "My calls to support go to voicemail", "I was sent a new password by IT and it does not work", "I left my laptop at home", "I can't find the phone settings", "My laptop won't turn on", "Excel keeps crashing", "My coworker called in sick and I need her files", "The scanner found no computer", "I forgot my phone at home", "How do I change my password",
+                     "I dropped my laptop and the screen cracked", "Someone in my office is using the printer", "My manager needs a new monitor", "My camera does not turn on in calls", "Why does my computer update every day"):
+            self.assertEqual(ask.emergencies(said), [], said)
+
+    def test_guides_are_complete_and_safe(self):
+        for g in everyday.GUIDES:
+            a = everyday.answer(g)
+            self.assertTrue(set(ask.tidy(a)) <= set(a), g["key"])
+            self.assertIn(g["kind"], [*playbooks.TYPES, ask.NOT_SECURITY])
+            self.assertIn(g["urgency"], ask.URGENT)
+            self.assertGreaterEqual(len(g["steps"]), 3)
+            for s in g["steps"]:
+                self.assertFalse(ask.RISKY.search(s["do"]), s["do"])
+            for c in g["causes"]:
+                self.assertTrue(all(c.values()) and c["likelihood"] in ask.LIKELY, c)
+        self.assertIn("new one", str(everyday.BY_KEY["mail_password"]["steps"]))
 
 
 class Emergencies(unittest.TestCase):
@@ -458,6 +508,17 @@ class Web(unittest.TestCase):
         db.run("UPDATE cases SET status='Closed' WHERE id=?", cid)
         self.assertIn("closed", go("POST", f"/api/asks/{aid}/case", {"case": cid})["error"])
 
+    def test_written_guide_needs_no_model_and_can_be_refused(self):
+        ck = self.login("only-for-asking")
+        get = lambda: json.loads(self.call("GET", f"/api/asks/{aid}", cookie=ck)[1])
+        with mock.patch.object(agent.brain, "URL", "http://127.0.0.1:9"):
+            aid = json.loads(self.call("POST", "/api/asks", {"question": "My email stopped after I changed my password."}, ck)[1])["id"]
+            wait(f"ASK-{aid}")
+        self.assertEqual((get()["guide"], get()["emergency"]), ("Email stopped after a password change", []))
+        self.call("POST", f"/api/asks/{aid}/again", {}, ck)
+        wait(f"ASK-{aid}")
+        self.assertEqual((get()["guide"], get()["answer"]["steps"][0]["do"]), ("", "Restart your phone."))
+
     def test_ask_password_can_be_off(self):
         with mock.patch.dict(os.environ, RHINO_ASK_PASSWORD=""):
             self.assertEqual(self.call("POST", "/api/login", {"password": ""}, X_Real_IP="6.6.6.6")[0].status, 401)
@@ -467,7 +528,7 @@ class Web(unittest.TestCase):
     def test_ask_says_when_the_model_is_down(self):
         ck = self.login()
         with mock.patch.object(agent.brain, "URL", "http://127.0.0.1:9"):
-            aid = json.loads(self.call("POST", "/api/asks", {"question": "Slow PC"}, ck)[1])["id"]
+            aid = json.loads(self.call("POST", "/api/asks", {"question": "The sound stopped"}, ck)[1])["id"]
             wait(f"ASK-{aid}")
         s = json.loads(self.call("GET", f"/api/asks/{aid}", cookie=ck)[1])
         self.assertEqual((s["answer"], s["job"]["status"]), (None, "failed"))

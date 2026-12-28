@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import brain, db, ingest, knowledge, playbooks
+from . import brain, db, everyday, ingest, knowledge, playbooks
 
 LIKELY = ["Most likely", "Possible", "Less likely"]
 URGENT = ["Call someone now", "Deal with it today", "Not urgent"]
@@ -27,16 +27,27 @@ SCHEMA = obj(opinion=TEXT, kind={"type": "string", "enum": [*playbooks.TYPES, NO
 
 # Written by hand and shown at once, because these cannot wait for the model or depend on it
 EMERGENCY = [
-    (r"\bransom|\bencrypted\b|\bdecrypt|files?\b.{0,30}\b(locked|won'?t open|will not open|can'?t (be )?open)",
+    (r"\bransom|\b(weird|strange|new|odd|different) (ending|extension|file names?)|\b(pay|send)\b.{0,30}\b(bitcoin|crypto)|\bencrypted\b|\bdecrypt|files?\b.{0,30}\b(locked|won'?t open|will not open|can'?t (be )?open)",
      "If your files are locked or a message asks for payment: unplug the network cable and turn off Wi-Fi. Leave the computer on. Do not pay or reply. Call your IT person now."),
     (r"\b(gave|give|given|entered|typed|put in|shared|told|sent)\b.{0,50}\b(password|passcode|pin|code|log ?in|credentials)\b",
      "If you gave a password or code to someone, or typed it on a page you do not trust: call your IT person now. From a different device, change that password. Do not approve any sign-in prompt you did not start."),
     (r"\b(approve|approval|sign-?in|log-?in|verification|security|authenticator)\b.{0,30}\b(codes?|prompts?|requests?|notifications?|a sign-?in|a log-?in)\b.{0,80}\b(not|never|didn'?t|keeps?|again)\b|"
+     r"\bcodes?\b.{0,30}\b(did ?n'?t|did not|never) (ask|request|want)|"
      r"\b(keeps?|keep getting|didn'?t|did not)\b.{0,60}\b(approve|sign-?in codes?|sign-?in requests?|verification codes?)\b",
      "If you get sign-in prompts or codes you did not ask for: press No or Deny every time, and never read a code to anyone. Someone may have your password, so tell your IT person now."),
-    (r"gift ?cards?|\b(paid|wired|transferred|sent)\b.{0,50}\b(money|payment|invoice|bank|wire|funds|bitcoin|crypto|\$ ?\d)|changed?.{0,30}bank (details|account)",
+    (r"\b(paid|pay) the wrong\b|direct deposit|\b(boss|ceo|owner|manager|director)\b.{0,40}\b(new number|a favor|urgent|wire)|gift ?cards?|\b(paid|wired|transferred|sent)\b.{0,50}\b(money|payment|invoice|bank|wire|funds|bitcoin|crypto|\$ ?\d)|changed?.{0,30}bank (details|account)|bank (details|account|info\w*).{0,40}\b(changed?|new|updated?)\b|\b(new|updated?)\b.{0,20}bank (details|account|info)",
      "If money went to the wrong person: call the bank now, using the number on your card or statement. Then tell your manager and your IT person."),
-    (r"anydesk|teamviewer|remote (access|control|session|support)|\b(let|gave|allowed)\b.{0,50}\b(in|into|control|access)\b.{0,30}\b(computer|pc|laptop|screen)|(microsoft|tech|support).{0,40}\b(called|pop ?up|phone number)",
+    (r"\b(mouse|cursor|programs?|windows|apps?)\b.{0,30}\b(by (itself|themselves)|on (its|their) own)",
+     "If the mouse moves or programs open by themselves: unplug the network cable and turn off Wi-Fi. Leave the computer on. Call your IT person now from your phone."),
+    (r"\b(been|got|was|am|are|were|getting) hacked|\bhacker|\b(someone|somebody|stranger)\b.{0,20}\b(using|in|into|has|got into|accessed)\b.{0,15}\bmy (account|e-?mail|computer|phone)|\b(webcam|camera)\b.{0,40}\b(light|on)\b.{0,40}\bnot using|\b(antivirus|anti-virus|defender|scan)\b.{0,40}\b(found|detected|blocked)\b|\b(found|detected|have|got|has)\b.{0,20}\b(virus|malware|trojan|spyware)\b|(signed|logged) in (to|on) my\b.{0,40}\b(from|account)|\b(e-?mails?|messages?)\b.{0,30}\b(from me|i (didn'?t|did not|never) (write|send))|\b(plugged|found)\b.{0,40}\busb\b.{0,40}\b(found|plugged|parking|street|floor)|(password|account).{0,20}\bchanged\b.{0,20}\b(wasn'?t|not) me\b",
+     "If you think someone got in, or a virus was found: stop using the device, unplug the network cable and turn off Wi-Fi. Leave it on and do not clean anything. Call your IT person now from your phone. If the news came in an email or pop-up, do not click it, because it may be fake."),
+    (r"\b(lost|stole|left|missing|misplaced|can'?t find|took)\s+(my|the|a|our|his|her|their)\s+(\w+\s+)?(phone|laptop|tablet|ipad|iphone|computer|usb( stick| drive)?|hard drive)\b(?!.{0,25}\b(at home|at work|on my desk|charger|case|connection|settings?|app|number|password)\b)|\b(phone|laptop|tablet|ipad|iphone|computer|usb|hard drive)\b.{0,20}\b(was|got|is|been) (stolen|lost|missing)\b(?! (its|the|connection|signal))",
+     "If a phone, computer or drive is lost or stolen: call your IT person now, even at night. They can lock or erase it. Say what it is, and when and where you last had it. Do not go to get it back from a thief."),
+    (r"\b(sent|emailed|shared|forwarded)\b.{0,60}\bwrong (person|people|address|email|customer|client|recipient)|\b(leaked|exposed)\b.{0,40}\b(data|information|records|files)",
+     "If private information went to the wrong person: tell your manager and your IT person now. There can be a legal deadline. Do not delete the message, and do not contact the person until they tell you what to say."),
+    (r"\b(entered|typed|gave|given|put|sent|told)\b.{0,50}\b(credit card|debit card|card (number|details)|social security|\bssn\b)",
+     "If you gave a card or ID number to someone you do not trust: call your bank or card company now, using the number on the card. Ask them to block it. Then tell your IT person."),
+    (r"anydesk|teamviewer|remote (access|control|session|support)|\b(let|gave|allowed)\b.{0,50}\b(in|into|control|access)\b.{0,30}\b(computer|pc|laptop|screen)|(microsoft|apple|tech|support).{0,40}\b(called|pop ?up)|(?<!\bi )(?<!\bwe )\b(called|calling|phoned|call from)\b.{0,60}\b(microsoft|apple|tech support|support team|code|password|pin|my computer)\b",
      "If a stranger called you or connected to your computer: hang up, unplug the network cable and turn off Wi-Fi. Do not use that computer for banking or email. Call your IT person from your own phone."),
 ]
 # Steps a person without IT training should not be told to do alone
@@ -66,8 +77,16 @@ def system(row):
     return {"role": "system", "content": PERSONA.format(name=row["analyst"] or "The person")}
 
 
+# Typing a password in the usual place is not an emergency, unless a link, a page or another person is part of the story
+USUAL = re.compile(r"wrong|incorrect|not accept|n'?t accept|not work|n'?t work|not help|n'?t help|still|new password|expired|locked", re.I)
+STRANGER = re.compile(r"\blinks?\b|click|web ?site|\bpage|call|someone|somebody|stranger|\b(him|her|them|they|he|she)\b|message|\btext|pop-?up|\bform\b|phish|scam|fake|strange|suspicious|in(to)? an? e-?mail|gave|give|given|shared|told|sent", re.I)
+
+
 def emergencies(question):
-    return [advice for pattern, advice in EMERGENCY if re.search(pattern, question, re.I | re.S)]
+    question = re.sub(r"\b(was|were|been|got) (sent|given|told)\b", "received", question.replace("\u2019", "'"), flags=re.I)
+    usual = USUAL.search(question) and not STRANGER.search(question)
+    return [advice for pattern, advice in EMERGENCY if re.search(pattern, question, re.I | re.S) and not (usual and advice.startswith("If you gave a password"))
+            and not (advice.startswith("If you think someone got in") and re.search(r"pop-?up|warning (on|message|screen)", question, re.I))]  # the written guide covers fake warnings
 
 
 def said_by(row):
@@ -121,6 +140,11 @@ def tidy(a):
 
 
 def answer(job, row):
+    guide = None if job.args.get("own") or emergencies(row["question"]) else everyday.find(row["question"])
+    if guide:
+        job.say(f"Used the written guide: {guide['name']}")
+        db.run("UPDATE asks SET answer=? WHERE id=?", json.dumps(everyday.answer(guide)), row["id"])
+        return
     job.say("Rhino is thinking about your problem")
     a = tidy(brain.ask_json([system(row), {"role": "user", "content": f"""<question>
 {row['question'].replace('</question>', '')}
@@ -196,5 +220,6 @@ def attach(case, row, actor):
 
 def view(row):
     a, emergency = current(row), emergencies(said_by(row))
-    return {"id": row["id"], "time": row["time"], "question": row["question"], "answer": a, "emergency": emergency,
+    guide = everyday.BY_KEY.get(a.get("guide")) if a else None
+    return {"id": row["id"], "time": row["time"], "guide": guide["name"] if guide and not emergency else "", "question": row["question"], "answer": a, "emergency": emergency,
             "type": playbooks.TYPES[a["kind"]] if a and a["kind"] != NOT_SECURITY else ""}

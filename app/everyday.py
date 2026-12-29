@@ -17,6 +17,19 @@ def cause(name, likelihood, why, check, fix):
     return {"cause": name, "likelihood": likelihood, "why": why, "it_check": check, "it_fix": fix}
 
 
+# Sound, microphone and camera are easy to mix up. What decides it is who cannot hear or see whom
+CANT = r"(?:can ?not|can'?t|cant|could ?n'?t|could not|do(?:es)? ?n'?t|do(?:es)? not|unable to|(?:can|could) (?:barely|hardly)|barely|hardly)"
+OTHERS = r"(?:they|people|everyone|everybody|others|callers?|customers?|clients?|coworkers?|colleagues?|(?:my|the) \w+|person|side|participants|team)"
+I_CANT_HEAR = rf"\b(?:i|we) (?:can )?hear nothing\b|\b(?:i|we)(?: still| just| suddenly)? {CANT} (?:really |even )?hear\b(?! (?:back|from)\b)|(?:\A|[.!?,]\s*){CANT} hear (?!(?:me|us|my voice|back|from)\b)"
+HEARD = rf"\b{OTHERS} (?:can|could)(?: still| all)? hear (?:me|us)\b|\b{OTHERS} hears? (?:me|us) fine"
+NOT_HEARD = rf"\b(?:no ?(?:body|one)|none)\b(?:(?!\bbut\b).){{0,30}}\bhea(?:rs?|rd) (?:me|us)\b|\b{CANT} (?:really |even )?hear (?:me|us|my (?:voice|mic\w*))\b|\b(?:says?|saying|tell|tells|told|telling)\b.{{0,15}}\b(?:i|i'm|i am|my voice)\b.{{0,15}}\b(?:sound|mute|muted|quiet|choppy|voice is)\b|\bmy voice\b.{{0,20}}(?:n'?t|not|low|quiet|cuts|cutting|choppy)|\bstop(?:s|ped)? hearing (?:me|us)\b"
+NOT_SEEN = rf"\bhears? me but {CANT} see me\b|\b(?:no ?(?:body|one)|none)\b(?:(?!\bbut\b).){{0,30}}\bsees? (?:me|us|my (?:face|video))\b|\b{OTHERS} {CANT} see (?:me|us|my (?:face|video))\b"
+FINE = r"(?: (?!to\b)\w+){0,3} (?:works?|is (?:fine|ok|okay|working|good))\b"
+MIC, CAM = r"\b(?:mic|mike|microphone)s?\b", r"(?<!security )(?<!door )(?<!surveillance )\b(?:web ?cams?|camera)\b"
+SOUND = r"\b(?:sound(?! (?:file|recording))|audio(?! (?:file|recording))|speakers?|headphones?|head ?sets?|ear ?buds?|air ?pods?|volume)\b"
+QUIET = r"|\bto work\b|does ?n'?t\b|does not\b|quiet|silent|\blow\b|one ear|one side|muffled|choppy|crackl\w*|robot\w*|cuts? out|cutting|blocked|muted?s?\b|black|gr[ae]y|blurry|dark|not (?:found|detect\w*|show\w*|recogni[sz]ed|pick\w*)|n'?t (?:show\w*|get|find|detect|recogni[sz]e|pick\w*|see|turn|play|come|hear)|not (?:turn|play|com)\w*"
+
+
 M, P, L = "Most likely", "Possible", "Less likely"
 # In order: the first one that matches is used
 GUIDES = [
@@ -93,6 +106,49 @@ GUIDES = [
                  cause("A device keeps trying an old password", P, "Phones and saved sign-ins do this after a change.", "Find the source: the caller computer in event 4740, or the app and address in the Entra sign-in logs.", "Update or remove the saved password on that device, then unlock the account."),
                  cause("Someone else is trying to get in", L, "This fits if you did not try to sign in yourself.", "Look for failures from unknown addresses, against many accounts, or followed by a success.", "Keep the account locked, open a case, block the source, reset the password and revoke sessions.")],
          questions=["Were you trying to sign in when it locked?", "Did you change your password lately?"]),
+    dict(key="microphone", name="People cannot hear you", kind="not_security", urgency=TODAY,
+         match=rf"\A(?!.*{I_CANT_HEAR})(?:(?=.*(?:{NOT_HEARD}))|(?!.*(?:{HEARD}|{MIC}{FINE}))(?=.*(?:" + near(MIC, FAILS + QUIET) + ")))",
+         opinion="Your microphone is probably muted, or the call is listening to a different microphone. Both are common and easy to fix.",
+         steps=[step("In the call, look at the microphone button. If it has a line through it, click it once.", "The line should disappear. Ask if they can hear you now."),
+                step("If you use a headset, look for a mute button or switch on it or its cable. Check that it is charged or plugged in.", "Some headsets mute when you lift the microphone arm."),
+                step("In the call's audio settings, look at which microphone is selected. Choose the one you are using.", "In most apps, a bar moves when you talk. If it moves, the microphone works."),
+                step("Leave the call and join again. If the app or browser asks to use your microphone, choose Allow.", "Only allow it for a call that you meant to join."),
+                step("Save your work, restart the computer, and try again.", "If you cannot wait, join the call from your phone.")],
+         stop_when="It still fails after a restart, or the computer shows that the microphone is in use when you are not in a call.",
+         causes=[cause("The microphone is muted", M, "The app, the headset and some keyboards each have their own mute.", "Check mute in the app, on the headset and on the keyboard. Watch the input level in the Windows sound settings.", "Unmute at the place where it is muted."),
+                 cause("The call uses the wrong microphone", M, "Computers often switch when a headset or dock is connected.", "Compare the input device in the app with the default input device in Windows or macOS.", "Select the right device in both places."),
+                 cause("The app may not use the microphone", P, "A privacy setting or an update can block it.", "Check Settings, Privacy and security, Microphone in Windows, or Privacy & Security, Microphone in macOS. Check the browser's site permission and any device policy.", "Allow only the app or site that needs it, then restart the app."),
+                 cause("The driver or the microphone has a fault", L, "This fits if it fails in every app.", "Test with another headset and in Sound Recorder. Check the audio device in Device Manager and recent driver updates.", "Install the computer maker's audio driver or roll it back. Replace the headset if it fails on another computer.")],
+         questions=["Does it happen in every call, or only in one app?", "Do you use a headset?"]),
+    dict(key="camera", name="Camera not working", kind="not_security", urgency=LATER,
+         match=rf"\A(?:(?=.*(?:{NOT_SEEN}))|(?!.*{CAM}{FINE})(?=.*(?:" + near(CAM, FAILS + QUIET) + r"|\bblack (?:square|box|screen) instead of (?:me|my)|\bmy face\b.{0,20}(?:n'?t|not) (?:show|appear)|\bmy video\b.{0,30}(?:froze|freez|not work|n'?t work|black|won'?t|not show|n'?t show))))",
+         opinion="Your camera is probably covered, turned off in the call, or being used by another program.",
+         steps=[step("Look at the camera. Many laptops have a small cover that slides over it, or a camera key on the keyboard.", "Open the cover or press the key once."),
+                step("In the call, look at the camera button. If it has a line through it, click it once.", "Your picture should appear."),
+                step("Close other programs that may use the camera, such as another meeting app or a browser tab.", "Usually only one program can use the camera at a time."),
+                step("In the call's video settings, check which camera is selected. If your camera has a cable, unplug it and plug it in again.", "You should see yourself in the preview."),
+                step("Leave the call and join again. If the app or browser asks to use your camera, choose Allow.", "Only allow it for a call that you meant to join."),
+                step("Save your work, restart the computer, and try again.", "You can still join with sound only, or use your phone.")],
+         stop_when="The camera light is on when you are not using the camera, or it still fails after a restart.",
+         causes=[cause("The camera is covered or turned off", M, "A cover or a camera key gives a black picture or no camera.", "Check the shutter, the keyboard camera key and the maker's privacy setting.", "Open the shutter or turn the camera on."),
+                 cause("Another program is using the camera", P, "This is common when two meeting apps are open.", "Look at recent activity under Settings, Privacy and security, Camera. Make sure that the program is a known one.", "Close that program. If nobody knows it, save the evidence and open a case."),
+                 cause("The app may not use the camera", P, "A privacy setting or an update can block it.", "Check the camera privacy settings in Windows or macOS, the browser's site permission and any device policy.", "Allow only the app or site that needs it, then restart the app."),
+                 cause("The driver or the camera has a fault", L, "This fits if it fails in every app.", "Test in the Camera app. Check Device Manager and recent driver updates.", "Install the computer maker's camera driver or roll it back. Use a USB camera until it is repaired.")],
+         questions=["Does it fail in every app, or only in one?", "Is the picture black, or is no camera found?"]),
+    dict(key="sound", name="You cannot hear sound", kind="not_security", urgency=LATER,
+         match=rf"\A(?=.*(?:{I_CANT_HEAR}|\b(?:computer|laptop|pc|calls?|meeting)\b.{{0,15}}\b(?:is|was|went|are) silent|" + near(SOUND, FAILS + QUIET) + "))",
+         opinion="The volume is probably down or muted, or the sound is going to a different speaker or headset. If other people can hear you, your microphone is fine.",
+         steps=[step("Turn the volume up, and check that it is not muted. On a computer, click the speaker picture near the clock.", "A line or an X on the picture means that it is muted."),
+                step("Next to the volume, check which speaker or headset is selected. Choose the one you are using.", "Sound often goes to a headset or a monitor that you are not listening to."),
+                step("Unplug your headset, or turn off a wireless one, and play a video.", "If you hear it now, the headset is the problem. Charge it or plug it in again."),
+                step("If only the call is silent, look at the speaker chosen in the call's audio settings. Then leave and join again.", "You should hear the other people."),
+                step("Save your work, restart the computer, and try again.", "If you cannot wait, join the call from your phone.")],
+         stop_when="There is still no sound after a restart, or the sound fails with every speaker and headset.",
+         causes=[cause("The sound goes to the wrong speaker or headset", M, "Computers often switch when a headset, dock or monitor is connected.", "Compare the default output device in Windows or macOS with the speaker selected in the app.", "Select the right output in both places. Disable unused monitor audio outputs if it keeps switching."),
+                 cause("The volume is down or muted", M, "The computer, the app and the headset each have their own volume.", "Check the Windows volume mixer, the app's volume and the headset's controls.", "Raise or unmute the one that is down."),
+                 cause("The connection is weak", P, "This fits if voices are choppy or cut out, but other sounds are fine.", "Check packet loss and jitter in the call's statistics, and the Wi-Fi signal.", "Move closer to the router or use a cable. Fix the network if it affects others."),
+                 cause("The driver or the speaker has a fault", L, "This fits if no program has sound.", "Check Device Manager, the Windows Audio service and recent driver updates.", "Restart the Windows Audio service. Install the computer maker's audio driver or roll it back.")],
+         questions=["Is all sound gone, or only in the call?", "Do you use a headset?"]),
     dict(key="internet", name="No internet or Wi-Fi", kind="not_security", urgency=TODAY,
          match=near(r"\bwi-?fi\b|\binternet\b|\bweb ?(sites?|pages?)\b", FAILS + r"|slow"),
          opinion="This is probably a connection problem with your Wi-Fi, your router or your internet provider.",
@@ -123,7 +179,7 @@ GUIDES = [
 BY_KEY = {g["key"]: g for g in GUIDES}
 # Signs that an ordinary-looking problem may not be ordinary. The model and the person must look closer
 ODD = re.compile(r"\b(clicked|downloaded|installed|hack\w*|virus|malware|stolen|strange|suspicious|weird)\b|by (itself|themselves)|on its own|did(n'?t| not) (start|open|do) (it|that|them)", re.I)
-ORDINARY = {"printer", "shared", "locked", "internet", "slow"}
+ORDINARY = {"printer", "shared", "locked", "microphone", "camera", "sound", "internet", "slow"}
 
 
 def find(text):

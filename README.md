@@ -24,7 +24,7 @@ For anyone, with no technical knowledge needed. The sign-in page opens on the qu
 
 - **Give non-technical people the Ask-only password**, on the `RHINO_ASK_PASSWORD` line in `.env`. It cannot open cases, evidence or settings, and each person sees only the questions from their own sign-in. Analysts see all questions and can open a case from one or add it to an open case. The conversation is saved as a statement and suspected causes become questions to prove. Neither can become a finding without evidence.
 - Emergencies such as a ransom note, a shared password or a wrong payment get fixed advice at once, without waiting for the model.
-- Common problems, such as a slow computer, a locked account, email, internet, printers, shared folders and suspicious messages, get a written answer at once from `app/everyday.py`. If it is the wrong one, the person can ask Rhino to think again.
+- Common problems, such as a slow computer, a locked account, email, internet, sound, microphone, camera, printers, shared folders and suspicious messages, get a written answer at once from `app/everyday.py`. If it is the wrong one, the person can ask Rhino to think again.
 - Rhino has not looked at the computer and can be wrong.
 
 ## Work a case
